@@ -24,6 +24,8 @@
 | `platforms/generic.py` | 手势识别改用 MediaPipe Tasks `HandLandmarker` |
 | `plugins/earth.py` / `plugins/earth_migration` / `hud/demos/earthwatch.js` | 卫星帧压缩（float32 + base64）避免 WebSocket 1009；新闻详情、演示包下载状态修复 |
 | `app/launch.py` / `app/window.py` / `app/install.py` | Windows WebView2 `--no-sandbox` 兼容；窗口 / 安装页标题与文案更名「铁蛋系统」 |
+| `INSTALL.md`、`tools/apply_tiedan.py`（新增） | 安装说明；把修改版源码覆盖到已安装的上游目录的脚本（自动备份、不删文件、可 dry-run） |
+| `platform/win/tiedan.iss`、`build_tiedan.ps1`、`tiedan.ico`（新增） | 修改版 Windows 一键安装包打包脚本与图标（内置修改版源码 + Python 3.12.7 运行时；上游 `jarvis.iss` / `build.ps1` 保留未动） |
 
 ## 二、前端（`hud/`）
 
