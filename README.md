@@ -22,6 +22,12 @@
 - **通用技能库**：新增 `get_datetime`、`calculate`、`convert_units`、`random_pick`、`set_timer`、`open_website` 等开箱即用技能。
 - **交互与布局**：Agent 面板紧凑化；开机直接进入全功能界面；顶栏「3D」按钮、日程 / 工作汇报手动录入与调整。
 
+## 界面截图
+
+![铁蛋系统主界面：Agent 调度 / 工作汇报 / 今日安排 / 天气与出行 / 新闻简报与中央 3D 核心](docs/screenshots/main-hud.jpg)
+
+> 主界面：左侧 Agent 调度（BRAIN / JOBS / LEARNING / REVIEW）、工作汇报与今日安排；中央为 3D 核心动画；右侧为三地滚动天气与新闻简报。
+
 ## 安装与运行
 
 与原项目一致（见下方原作者 README）：`python app/install.py` 首次安装依赖与模型，`python app/launch.py` 启动。
