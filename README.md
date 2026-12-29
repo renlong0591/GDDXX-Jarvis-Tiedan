@@ -34,7 +34,7 @@
 
 ### Windows 一键安装（推荐）
 
-从 [Releases](../../releases/latest) 下载并运行 `Tiedan-Setup-2.0.4.exe`（31.7 MB，内置修改版全部源码与 Python 3.12.7 运行时），按向导安装到 `%LOCALAPPDATA%\Jarvis`，首次启动自动下载依赖与约 1 GB 语音模型，完成即进入铁蛋系统；随后在控制台配置大模型（DeepSeek 或本地 LM Studio）。
+从这里 [Releases](../../releases/latest) 下载并运行 `Tiedan-Setup-2.0.4.exe`（31.7 MB，内置修改版全部源码与 Python 3.12.7 运行时），按向导安装到 `%LOCALAPPDATA%\Jarvis`，首次启动自动下载依赖与约 1 GB 语音模型，完成即进入铁蛋系统；随后在控制台配置大模型（DeepSeek 或本地 LM Studio）。
 
 > 已装过原版 Jarvis 的机器会原地升级为铁蛋系统。若手上只有上游原版安装器，可用仓库里的 `tools/apply_tiedan.py` 覆盖修改版源码（见 INSTALL.md）。
 
@@ -45,7 +45,7 @@ Windows 下 `app/launch.py` 已自动为 WebView2 添加 `--no-sandbox` 兼容�
 
 ---
 
-## 原项目文档（原作者 shitoudaidi 的 README，正文未改动）
+## 以下是原项目文档（原作者 shitoudaidi 的 README，正文未改动）
 
 # J.A.R.V.I.S · 贾维斯 2.0
 
