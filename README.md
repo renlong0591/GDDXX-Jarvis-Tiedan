@@ -30,6 +30,16 @@
 
 ## 安装与运行
 
+完整图文步骤、验证方法与常见问题见 **[INSTALL.md](INSTALL.md)**，简要如下：
+
+### Windows 安装器安装（推荐）
+
+1. 从 [Releases](../../releases/latest) 下载并运行 `铁蛋系统Tiedan-2.0.4.exe`（上游 2.0.4 官方安装器，仅准备 Python 运行时与语音模型，安装后是原版界面），等首次模型下载完成并退出；
+2. 在本仓库目录执行 `python tools\apply_tiedan.py`，把修改版源码覆盖进安装目录（自动备份旧文件，不删除任何文件）；
+3. 双击安装目录下的 `铁蛋系统.cmd`（或桌面快捷方式）启动，进入控制台配置大模型（DeepSeek 或本地 LM Studio）。
+
+### 源码安装
+
 与原项目一致（见下方原作者 README）：`python app/install.py` 首次安装依赖与模型，`python app/launch.py` 启动。
 Windows 下 `app/launch.py` 已自动为 WebView2 添加 `--no-sandbox` 兼容参数（解决部分机器 HUD 黑屏 / 渲染进程崩溃）。
 
