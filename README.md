@@ -2,6 +2,7 @@
 
 > ## 版权与来源声明（请先阅读）
 >
+> - **本修改版仓库**：https://github.com/renlong0591/GDDXX-Jarvis-Tiedan
 > - **原项目**：[shitoudaidi/GDDXX-Jarvis](https://github.com/shitoudaidi/GDDXX-Jarvis)，原作者 **shitoudaidi** 及 GDDXX-Jarvis 贡献者。
 >   **原项目的著作权归原作者 shitoudaidi 及 GDDXX-Jarvis 贡献者所有。**
 > - **许可证**：原项目与本修改版均以 **GNU General Public License v3.0（GPL-3.0）** 发布，完整条款见 [LICENSE](LICENSE)。
