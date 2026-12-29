@@ -3,7 +3,7 @@
 """把「铁蛋系统」修改版源码覆盖到已安装好的 GDDXX-Jarvis 2.0.4 目录。
 
 适用场景（Windows，推荐）：
-  1. 先运行安装器 `铁蛋系统Tiedan-2.0.4.exe`（上游 2.0.4 官方安装器），
+  1. 先运行安装器 `Tiedan-2.0.4.exe`（原名 铁蛋系统Tiedan-2.0.4.exe，上游 2.0.4 官方安装器），
      完成 Python 运行时、依赖与语音模型的安装（首次打开会下载约 1 GB 模型）；
   2. 再执行本脚本，用本仓库的修改版源码覆盖安装目录里的原版源码。
 
@@ -97,7 +97,7 @@ def main() -> int:
     target = target.resolve()
     if not looks_like_install(target):
         print(f"错误：{target} 不像是 Jarvis 安装目录（缺少 app/launch.py 或 jarvis/）。", file=sys.stderr)
-        print("请先运行安装器 `铁蛋系统Tiedan-2.0.4.exe` 完成安装，或用 --to 指定正确目录。", file=sys.stderr)
+        print("请先运行安装器 `Tiedan-2.0.4.exe` 完成安装，或用 --to 指定正确目录。", file=sys.stderr)
         return 2
     if target == repo:
         print("目标目录与仓库目录相同，无需同步。")

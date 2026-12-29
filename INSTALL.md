@@ -5,7 +5,7 @@
 
 ## 重要说明：Release 里的 `.exe` 是什么
 
-GitHub Releases 中附带的 `铁蛋系统Tiedan-2.0.4.exe`（31.5 MB）**是上游官方安装器 `Jarvis-Setup-2.0.4.exe` 的改名副本**，只负责准备运行环境：
+GitHub Releases 中附带的 `Tiedan-2.0.4.exe`（31.5 MB，本地原文件名 `铁蛋系统Tiedan-2.0.4.exe`，上传后 GitHub 会把附件名转为 ASCII）**是上游官方安装器 `Jarvis-Setup-2.0.4.exe` 的改名副本**，只负责准备运行环境：
 
 - 安装 Python 运行时、创建 `venv`、安装依赖；
 - 首次打开时自动下载约 1 GB 语音模型（国内镜像优先）；
@@ -26,7 +26,7 @@ GitHub Releases 中附带的 `铁蛋系统Tiedan-2.0.4.exe`（31.5 MB）**是上
 
 ### 第 1 步：运行安装器
 
-1. 从 [Releases](../../releases/latest) 下载 `铁蛋系统Tiedan-2.0.4.exe`；
+1. 从 [Releases](../../releases/latest) 下载 `Tiedan-2.0.4.exe`；
 2. 双击安装（不需要管理员权限），安装到 `%LOCALAPPDATA%\Jarvis`（即 `C:\Users\<你>\AppData\Local\Jarvis`）；
 3. 首次打开会自动准备 Python 组件并下载约 1 GB 语音模型，等进度页显示完成；
 4. 完成后**完全退出** Jarvis（托盘图标右键退出），继续下一步。

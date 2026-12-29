@@ -34,7 +34,7 @@
 
 ### Windows 安装器安装（推荐）
 
-1. 从 [Releases](../../releases/latest) 下载并运行 `铁蛋系统Tiedan-2.0.4.exe`（上游 2.0.4 官方安装器，仅准备 Python 运行时与语音模型，安装后是原版界面），等首次模型下载完成并退出；
+1. 从 [Releases](../../releases/latest) 下载并运行 `Tiedan-2.0.4.exe`（即 `铁蛋系统Tiedan-2.0.4.exe`）（上游 2.0.4 官方安装器，仅准备 Python 运行时与语音模型，安装后是原版界面），等首次模型下载完成并退出；
 2. 在本仓库目录执行 `python tools\apply_tiedan.py`，把修改版源码覆盖进安装目录（自动备份旧文件，不删除任何文件）；
 3. 双击安装目录下的 `铁蛋系统.cmd`（或桌面快捷方式）启动，进入控制台配置大模型（DeepSeek 或本地 LM Studio）。
 
