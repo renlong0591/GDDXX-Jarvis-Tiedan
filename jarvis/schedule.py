@@ -84,6 +84,18 @@ def manage(action, day=None, items=None, id=None, changes=None):
     return {"ok": True, "day": _day(day), "items": load(day)["items"]}
 
 
+def note(day=None):
+    """The free-text work-report note the user typed for that day."""
+    return str(load(day).get("note") or "")
+
+
+def set_note(text, day=None):
+    data = load(day)
+    data["note"] = str(text or "").strip()[:2000]
+    save(data, day)
+    return data["note"]
+
+
 def due(minutes=5, now=None):
     """Items of today that start within `minutes` and are not done."""
     now = now or datetime.now()

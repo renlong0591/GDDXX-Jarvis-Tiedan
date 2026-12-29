@@ -1,14 +1,14 @@
-"""Machine holograms: Jarvis projects an engineering figure as a 3D particle hologram and takes it apart.
+"""Machine holograms: 铁蛋系统 projects an engineering figure as a 3D particle hologram and takes it apart.
 
 The figures are Anatomy isometric pages (https://github.com/wheresryan22/anatomy): every drawn part carries its depth
-and its explode vector, and the page's data names the assemblies and the order they come apart in. Jarvis looks for
+and its explode vector, and the page's data names the assemblies and the order they come apart in. 铁蛋系统 looks for
 them in ~/.jarvis/holo/ and on the Desktop, reads the one that matches, and sends the parts to the HUD."""
 import json, re, time
 from pathlib import Path
 
 UI = None
 from .paths import HOLO, DESKTOP
-SAMPLES = Path(__file__).resolve().parent / "holo_samples"   # machines that ship with Jarvis (see holo_samples/README.md)
+SAMPLES = Path(__file__).resolve().parent / "holo_samples"   # machines that ship with 铁蛋系统 (see holo_samples/README.md)
 PLACES = [HOLO, DESKTOP, SAMPLES]
 
 # Chinese names for the parts, shown on the hologram's tags. Keyed by the figure's own assembly ids.
@@ -104,7 +104,7 @@ def _part(name):
     return best
 
 
-SAY = None            # set by the service: SAY(english, chinese) speaks a line once Jarvis is free
+SAY = None            # set by the service: SAY(english, chinese) speaks a line once 铁蛋系统 is free
 GEN = None            # set by the service: the conversation counter, which moves on when the user cuts in
 NARRATION = [         # the firing demo's stages, at the HUD's own times (seconds after the command)
     (3.0, "Propellants first, {n}: liquid oxygen and methane, both below minus one hundred and sixty degrees.",

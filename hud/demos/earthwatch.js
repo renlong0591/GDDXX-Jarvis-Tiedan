@@ -128,6 +128,11 @@ export function install(ctx) {
 #ew .ew-panel .row.warm b{color:rgb(var(--sk-accl))}
 #ew .ew-panel .row span{flex:1;min-width:0;color:rgba(var(--sk-ink),.82);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #ew .ew-panel .row em{font-style:normal;font-size:11px;color:rgba(var(--sk-ink),.5);white-space:nowrap}
+#ew .ew-panel .row.news span{white-space:normal;overflow:visible;text-overflow:clip}
+#ew .ew-panel .row.news .ew-arts{margin-top:4px;display:flex;flex-direction:column;gap:2px}
+#ew .ew-panel .row.news .ew-arts a{color:rgb(var(--sk-pri));text-decoration:none;font-size:11.5px;line-height:1.45;white-space:normal;word-break:break-word}
+#ew .ew-panel .row.news .ew-arts a:hover{text-decoration:underline;color:rgb(var(--sk-hi))}
+#ew .ew-panel .row.news .ew-arts small{opacity:.55;font-size:10px;margin-left:4px}
 #ew .ew-panel .bar{height:3px;margin-top:5px;background:rgba(var(--sk-pri),.12)}
 #ew .ew-panel .bar i{display:block;height:100%;background:linear-gradient(90deg,rgba(var(--sk-pri),.5),rgb(var(--sk-pri)))}
 #ew .ew-panel .big{font:300 34px/1.1 var(--f-latin);color:rgb(var(--sk-accl));letter-spacing:1px;margin:2px 0 10px}
@@ -484,7 +489,18 @@ export function install(ctx) {
   }
   /* elements -> per-satellite constants (J2 secular rates), so each frame only does Kepler + two rotations */
   function setSats(m) {
-    const e = m.els || [], n = Math.min(L.sats.max, Math.floor(e.length / 8)), c = new Float64Array(n * 11), kind = new Uint8Array(n);
+    let e = m.els || [];
+    if (typeof e === 'string') {          /* packed float32 base64 from earth.py (17k satellites would be 1.3 MB as JSON) */
+      try {
+        const bin = atob(e), u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        const f = new Float32Array(u8.buffer), out = new Float64Array(f.length), ep0 = +m.ep0 || 0;
+        out.set(f);
+        if (ep0) for (let i = 6; i < out.length; i += 8) out[i] += ep0;
+        e = out;
+      } catch (_) { e = []; }
+    }
+    const n = Math.min(L.sats.max, Math.floor(e.length / 8)), c = new Float64Array(n * 11), kind = new Uint8Array(n);
     for (let j = 0; j < n; j++) {
       const o = j * 8, n0 = e[o] * 2 * PI / 86400, ec = e[o + 1], inc = e[o + 2], a = Math.cbrt(MU / (n0 * n0)), p = a * (1 - ec * ec), k = 1.5 * J2 * (RK / p) ** 2 * n0, q = j * 11;
       c[q] = a; c[q + 1] = ec; c[q + 2] = Math.cos(inc); c[q + 3] = Math.sin(inc); c[q + 4] = e[o + 3]; c[q + 5] = -k * Math.cos(inc);
@@ -945,7 +961,7 @@ export function install(ctx) {
     h += `<h3>OVER YOU · 你附近 ${D.near ? D.near.radius : 300} 公里</h3>`;
     h += near.length ? near.map(it => row(esc(it.cs || '—'), it.route ? `${apName(it.route.from)} → ${apName(it.route.to)}` : (it.cs ? '航线未知' : '无呼号'), `${fmt(it.km)} km`, false, `data-i="${it.i}"`)).join('')
       : `<div class="note">现在你附近 300 公里内没有收到任何飞机的信号。</div>`;
-    h += `<div class="note">${esc(d.note || '')}。航线来自开源航线库 adsbdb，可能过时。点一架飞机看它的真实航迹（橙线）。` + (HOME.src === 'default' ? ' 还没有设置家的位置，对贾维斯说「记住我家在……」就行。' : '') + '</div>';
+    h += `<div class="note">${esc(d.note || '')}。航线来自开源航线库 adsbdb，可能过时。点一架飞机看它的真实航迹（橙线）。` + (HOME.src === 'default' ? ' 还没有设置家的位置，对铁蛋系统说「记住我家在……」就行。' : '') + '</div>';
     return h;
   }
   function fillFull(onlyClock) {
@@ -975,11 +991,21 @@ export function install(ctx) {
       h = d.s && d.s.length ? `<h3>ACTIVE · 当前活动（按离你远近）</h3>` + d.s.slice(0, 6).map(s => row(`${fmt(s.km)}km`, esc(s.name) + (s.head ? ` · 往${s.head}` : ''), `${s.dir}方` + (s.close ? (s.close.km < s.km - 100 ? ` · 预报最近 ${fmt(s.close.km)}km` : ' · 在远离你') : ` · ${esc((s.sev || s.alert).split(' · ')[0])}`), (s.close ? s.close.km : s.km) < 1500)).join('') + `<div class="note">地球上：亮线是官方预报路径，暗线是它走过的路。</div>` + `<div class="note">${esc(d.note || '')}。</div>`
         : `<h3>ACTIVE · 当前活动</h3><div class="note">此刻全球没有活动的热带气旋。</div>`;
     } else if (c.k === 'news' && d.p) {
-      const nt = (p) => `<div class="row"><b>${fmt(p.n)}</b><span>${esc(placeCN(p.name))}${(p.kinds || []).length ? ` · <small>${esc(p.kinds.join('、'))}</small>` : ''}<br><small style="opacity:.65">${esc(((p.titles || [])[0] || {}).t || '')}</small></span></div>`;
+      const nt = (p) => {
+        const ts = (p.titles || []).slice(0, 5);
+        const arts = ts.map(x => {
+          let host = ''; try { host = new URL(x.u || '').hostname.replace(/^www\./, ''); } catch (_) {}
+          const label = (x.t && x.t !== host) ? x.t : (host || '原文');
+          return `<div class="ew-art">${x.u ? `<a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : esc(label)}${host && host !== label ? `<small> · ${esc(host)}</small>` : ''}</div>`;
+        }).join('');
+        const tone = typeof p.tone === 'number' && p.tone ? ` · 语气 ${p.tone > 0 ? '+' : ''}${p.tone}` : '';
+        const more = (p.n || 0) > ts.length ? ` · 共 ${fmt(p.n)} 篇` : '';
+        return `<div class="row news"><b>${fmt(p.n)}</b><span>${esc(placeCN(p.name))}${(p.kinds || []).length ? ` · <small>${esc(p.kinds.join('、'))}</small>` : ''}${tone}${more}${arts ? `<div class="ew-arts">${arts}</div>` : `<br><small style="opacity:.65">这个热点暂无文章标题（GDELT 事件流不带标题）</small>`}</span></div>`;
+      };
       h = `<h3>WORLD · 最近 1 小时报道最多的地方</h3>` + d.p.filter(p => !p.country_level).slice(0, 6).map(nt).join('')
         + ((d.near || []).length ? `<h3 style="margin-top:14px">NEAR YOU · 离你 1500 公里内</h3>` + d.near.slice(0, 4).map(nt).join('') : '')
         + ((d.cn || []).length ? `<h3 style="margin-top:14px">CHINA · 涉及中国</h3>` + d.cn.slice(0, 4).map(nt).join('') : '')
-        + `<div class="note">共 ${fmt(d.articles || 0)} 篇报道。${esc(d.note || '')}。</div>`;
+        + `<div class="note">共 ${fmt(d.articles || 0)} 篇报道。${esc(d.note || '')}。点标题可打开原文。</div>`;
     } else if (c.k === 'launch' && d.l && d.l[0]) {
       const l = d.l.find(x => Date.parse(x.net) > now - 3600000) || d.l[0];
       h = `<h3>NEXT · 下一次</h3><div class="big">${esc(l.rocket || l.name)}</div>` + row('任务', esc(l.mission || l.name)) + row('机构', esc(l.provider)) + row('发射场', `${esc(l.pad)}，${esc(l.where)}`) + row('状态', esc(l.st_cn || l.status) + (l.live ? ' · 正在直播' : l.vid && l.vid.length ? ' · 有官方直播' : ''));

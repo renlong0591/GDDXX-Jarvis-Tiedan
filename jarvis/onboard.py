@@ -8,7 +8,7 @@ over the same WebSocket as everything else:
 
 Any OpenAI-compatible endpoint works. The key is never sent back to the window: an empty api_key means
 "keep the one already saved". The test checks both a plain reply and a tool call, because every ability
-Jarvis has (lights, schedule, holograms...) is a tool call; a model without tool calling can only chat."""
+铁蛋系统 has (lights, schedule, holograms...) is a tool call; a model without tool calling can only chat."""
 import json
 import time
 import urllib.request
@@ -122,7 +122,7 @@ def test(base_url, model, api_key=""):
             out["tool_error"] = _why(e)
     out["ok"] = out["chat"]
     if out["chat"] and not out["tools"]:
-        out["warning"] = "这个模型能聊天，但不支持工具调用：贾维斯只能对话，开灯、日程、全息演示等能力用不了。建议换一个支持 function calling 的模型。"
+        out["warning"] = "这个模型能聊天，但不支持工具调用：铁蛋系统只能对话，开灯、日程、全息演示等能力用不了。建议换一个支持 function calling 的模型。"
     return out
 
 

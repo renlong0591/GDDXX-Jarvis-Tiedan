@@ -32,14 +32,22 @@ function respond(q) {
     if (next >= 0) return `今天还有 ${left} 项安排。下一项是 ${SCHED[next][0]} 的${SCHED[next][2]}，内容是${SCHED[next][3]}。`;
     return '今天的安排都结束了。要我帮你把明天的计划排一下吗？';
   }
-  if (/天气|出行|下雨|温度|穿|路况|通勤/.test(q)) { focusPanel('pWeather'); return '上海今天多云，18 度，空气优。明天 16 到 24 度。去张江科学城现在出发大约 32 分钟，路上畅通。'; }
+  if (/天气|出行|下雨|温度|穿|路况|通勤/.test(q)) {
+    focusPanel('pWeather');
+    const w = window.__wxLast;
+    if (w && w.city) {
+      const days = (w.days || []).slice(1, 3).map(d => `${d.day} ${d.low} 到 ${d.high} 度`).join('；');
+      return `${w.city}今天${w.now}，${w.temp} 度，湿度 ${w.humidity}%${days ? '；' + days : ''}。`;
+    }
+    return '语音服务没连上，实时天气要在控制台「天气与位置」里设置城市；连上后就能查到。';
+  }
   if (/大脑|任务|学习|复盘|agent/i.test(q)) { focusPanel('pAgents'); return '语音服务没连上，左边的 Agent 面板暂时没有实时数据。'; }
   if (/汇报|总结|进度|工作|完成/.test(q)) {
     focusPanel('pReport');
     const rest = TASKS.filter(t => t[1] < 100).map(t => t[0].replace(/\s*\(.*\)/, '')).join('、');
-    return `今天 12 项任务完成了 ${done} 项，进度 ${Math.round(done / 12 * 100)}%。还没做完的是${rest}。`;
+    return `今天 ${total} 项任务完成了 ${done} 项，进度 ${total ? Math.round(done / total * 100) : 0}%。还没做完的是${rest || '无'}。`;
   }
-  if (/你好|在吗|贾维斯|jarvis/i.test(q)) return '我在。有什么需要？';
+  if (/你好|在吗|铁蛋系统|铁蛋/i.test(q)) return '我在。有什么需要？';
   return '我在。语音服务还没连上，现在只能演示日程和天气。';
 }
 
@@ -62,6 +70,12 @@ $('#btnSearch').addEventListener('click', () => { openTalk(); input.focus(); });
 $('#knob').addEventListener('click', () => { openTalk(); input.focus(); });
 input.addEventListener('focus', openTalk); input.addEventListener('blur', () => scheduleClose(4000));
 $('#btnMic').addEventListener('click', () => toggleListen());
+/* the hexagon button in the top bar opens 铁蛋系统's system parameters (not the LLM panel) */
+$('#btnShield').addEventListener('click', () => {
+  const pop = $('#menuPop'); pop.hidden = true; $('#btnMenu').setAttribute('aria-expanded', 'false');
+  if (window.SYSCFG && window.SYSCFG.open) window.SYSCFG.open();
+  else { pop.hidden = false; $('#btnMenu').setAttribute('aria-expanded', 'true'); }
+});
 $('#btnMenu').addEventListener('click', e => { const pop = $('#menuPop'); pop.hidden = !pop.hidden; e.currentTarget.setAttribute('aria-expanded', String(!pop.hidden)); });
 document.addEventListener('click', e => { if (!e.target.closest('.menu-wrap')) { $('#menuPop').hidden = true; $('#btnMenu').setAttribute('aria-expanded', 'false'); } });
 
@@ -87,7 +101,7 @@ $('#mic').addEventListener('click', toggleListen);
 addEventListener('keydown', e => {
   const typing = document.activeElement === input;
   if (e.code === 'Space' && !typing && !e.repeat && !(document.activeElement && /BUTTON/.test(document.activeElement.tagName))) { e.preventDefault(); clearTimeout(clickListen); startListen(); }
-  else if (e.key === 'Escape') { try { speechSynthesis.cancel(); } catch (_) {} clearInterval(typeTimer); clearInterval(listenTimer); clearTimeout(clickListen); if (approvalBox && approvalBox.isConnected) approvalBox.querySelector('.no').click(); setState('idle'); sub.innerHTML = '<span class="who">JARVIS</span>好的，已停止。'; }
+  else if (e.key === 'Escape') { try { speechSynthesis.cancel(); } catch (_) {} clearInterval(typeTimer); clearInterval(listenTimer); clearTimeout(clickListen); if (approvalBox && approvalBox.isConnected) approvalBox.querySelector('.no').click(); setState('idle'); sub.innerHTML = '<span class="who">铁蛋系统</span>好的，已停止。'; }
   else if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !typing)) { e.preventDefault(); openTalk(); input.focus(); }
 });
 addEventListener('keyup', e => { if (e.code === 'Space' && state === 'listening' && document.activeElement !== input) stopListen(); });

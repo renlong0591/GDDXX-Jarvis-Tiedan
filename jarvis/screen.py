@@ -17,7 +17,7 @@ def set_screen(mode="standby"):
 
 TOOL = {"type": "function", "function": {
     "name": "set_screen",
-    "description": "Switch the Jarvis window: 'standby' = black starfield with only the particle core (panels hidden), "
+    "description": "Switch the 铁蛋系统 window: 'standby' = black starfield with only the particle core (panels hidden), "
                    "'awake' = show all panels. Use when the user asks for standby / 待机 / sleep screen, or to show the panels.",
     "parameters": {"type": "object", "properties": {"mode": {"type": "string", "enum": ["standby", "awake"]}}, "required": ["mode"]}}}
 

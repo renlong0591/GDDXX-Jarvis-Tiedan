@@ -1,8 +1,8 @@
-"""Speaker verification: Jarvis answers only the user's voice.
+"""Speaker verification: 铁蛋系统 answers only the user's voice.
 
 The user reads a few lines once (enrolment); each line becomes a 192-number voiceprint from a CAM++ model
 (3D-Speaker, Chinese + English, run by sherpa-onnx). From then on every wake and every command is compared with
-that voiceprint; a voice that does not match (a video, music, another person, Jarvis's own echo) is ignored.
+that voiceprint; a voice that does not match (a video, music, another person, 铁蛋系统's own echo) is ignored.
 
   ~/.jarvis/models/speaker/<model>.onnx     the model
   ~/.jarvis/voiceprint.json                 the user's voiceprint and the threshold (delete it to start over)
@@ -21,12 +21,12 @@ PROFILE = DATA / "voiceprint.json"
 SR = 16000
 MIN_SECONDS = 0.8          # shorter than this, a voiceprint is not reliable: undecided
 LINES = [                  # what the user reads at enrolment: both languages, varied sounds
-    "嘿贾维斯，帮我看看今天有什么安排。",
-    "Hey Jarvis, what's the weather like tomorrow morning?",
+    "嘿铁蛋系统，帮我看看今天有什么安排。",
+    "Hey 铁蛋系统, what's the weather like tomorrow morning?",
     "把客厅的灯打开，再把空调调到二十六度。",
-    "Jarvis, take the Raptor engine apart and show me how it works.",
+    "铁蛋系统, take the Raptor engine apart and show me how it works.",
     "我刚才说的那件事，你帮我记一下，明天提醒我。",
-    "Thanks Jarvis, that's all for now.",
+    "Thanks 铁蛋系统, that's all for now.",
 ]
 
 
@@ -172,20 +172,20 @@ class Voiceprint:
         if not self.available():
             return {"ok": True, "state": "no model"}
         if not self.profile:
-            return {"ok": True, "state": "not enrolled", "note": "Jarvis answers any voice until the user enrols"}
+            return {"ok": True, "state": "not enrolled", "note": "铁蛋系统 answers any voice until the user enrols"}
         rec = self.profile.get("recent", [])[-50:]
         return {"ok": True, "state": "on" if self.on else "off", "threshold": self.profile["threshold"],
                 "enrolled": self.profile["created"], "recent_accepted": sum(r[2] for r in rec), "recent_rejected": len(rec) - sum(r[2] for r in rec)}
 
 
 VP = Voiceprint()
-ENROLL = None          # set by the service: ENROLL() starts enrolment once Jarvis has finished speaking
+ENROLL = None          # set by the service: ENROLL() starts enrolment once 铁蛋系统 has finished speaking
 
 
 def tool():
     return {"type": "function", "function": {
         "name": "voiceprint",
-        "description": "Jarvis's speaker verification: it answers only the user's voice, ignoring videos, music, other people "
+        "description": "铁蛋系统's speaker verification: it answers only the user's voice, ignoring videos, music, other people "
                        "and its own echo. 'enroll' (录入声纹, 认一下我的声音): the user reads six lines shown on screen; "
                        "'status'; 'off' / 'on' (暂时关掉声纹); 'forget' (删除声纹).",
         "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["enroll", "status", "on", "off", "forget"]},
@@ -217,7 +217,7 @@ def run(action="status", loose=False, **_):
         except Exception:
             pass
         VP.profile = None
-        return {"ok": True, "note": "voiceprint deleted; Jarvis answers any voice again"}
+        return {"ok": True, "note": "voiceprint deleted; 铁蛋系统 answers any voice again"}
     return {"ok": False, "error": "unknown action"}
 
 

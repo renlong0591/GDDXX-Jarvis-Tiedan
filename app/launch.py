@@ -16,6 +16,12 @@ if os.name == "nt":
     py = py.replace("python.exe", "pythonw.exe")          # no console window
 args = [py, str(ROOT / "app" / "window.py")]
 if os.name == "nt":
-    subprocess.Popen(args, close_fds=True)
+    # WebView2's renderer sandbox crashes on this machine (RendererProcessExited, 0xc0000005)
+    # and leaves the HUD blank, so disable Chromium's process sandbox for Jarvis only.
+    env = dict(os.environ)
+    extra = env.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "")
+    if "--no-sandbox" not in extra:
+        env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (extra + " --no-sandbox").strip()
+    subprocess.Popen(args, close_fds=True, env=env)
 else:
     os.execv(py, args)

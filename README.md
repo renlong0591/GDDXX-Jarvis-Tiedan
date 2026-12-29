@@ -1,3 +1,35 @@
+# 铁蛋系统（Tiedan）· GDDXX-Jarvis 开源修改版
+
+> ## 版权与来源声明（请先阅读）
+>
+> - **原项目**：[shitoudaidi/GDDXX-Jarvis](https://github.com/shitoudaidi/GDDXX-Jarvis)，原作者 **shitoudaidi** 及 GDDXX-Jarvis 贡献者。
+>   **原项目的著作权归原作者 shitoudaidi 及 GDDXX-Jarvis 贡献者所有。**
+> - **许可证**：原项目与本修改版均以 **GNU General Public License v3.0（GPL-3.0）** 发布，完整条款见 [LICENSE](LICENSE)。
+>   原项目中第三方组件与模型的来源、许可声明完整保留在 [NOTICE.md](NOTICE.md)。
+> - **本仓库是社区修改版（Fork），不是官方版本**，与原作者无隶属或背书关系；基于官方 `2.0.4` 修改，修改记录见 [MODIFICATIONS.md](MODIFICATIONS.md)。
+> - 按 GPL-3.0 要求，本修改版同样开源，修改部分版权归本修改版贡献者所有；再分发时请保留本声明、`LICENSE` 与 `NOTICE.md`。
+> - 本修改版在界面、唤醒词与提示中把名称改为「铁蛋系统」（原作名称仍为 GDDXX-Jarvis）；名称调整不改变原作的版权归属与许可证。
+> - 软件内「控制台 → 关于」页也展示了上述原作版权声明、许可证与项目链接。
+
+## 这个修改版做了什么
+
+- **本地 / 自定义大模型**：BRAIN 与语音链路支持 LM Studio（OpenAI 兼容接口）、DeepSeek 等；支持流式回复、工具调用、超时重试；语音提示词与回复长度受控。
+- **唤醒词与语音交互**：唤醒词由 “Hey Jarvis” 改为「铁蛋」（中文 KWS）；修复回声自触发导致的重复回答；新增「直接打断」开关、MOSS 风格本地音色后处理、播报冷却。
+- **视觉与核心**：全系统界面中文化并更名为「铁蛋系统」；新增「皮肤工坊」在线皮肤下载（DaisyUI / Catppuccin / Agent 战术大屏配色，运行时按需联网获取，不随仓库分发）；核心从 8 个扩展到 15 个——新增原创核心 `晶格园区`、`光环总部`、`极光流幕`、`棱镜晶体`、`3D 地图`、`大脑`、`飞龙`（`hud/js/cores/extra.js`、`extra2.js`）。
+- **控制台**：新增系统参数、语音风格、打断开关、屏保时长、三地滚动天气 + 城市搜索、插件详细配置、功能卡片墙、今日安排与工作汇报、技能库与调度台、声纹 / 系统监控 / 记忆管理、关于与版权页。
+- **新闻与信息**：新增滚动新闻简报面板、真实新闻源（中国新闻网 RSS / 站内检索等）、新闻关键词搜索、正文阅读与连续追问、去重轮播与新鲜度提示；天气接入免密钥 Open-Meteo 与高德双源。
+- **通用技能库**：新增 `get_datetime`、`calculate`、`convert_units`、`random_pick`、`set_timer`、`open_website` 等开箱即用技能。
+- **交互与布局**：Agent 面板紧凑化；开机直接进入全功能界面；顶栏「3D」按钮、日程 / 工作汇报手动录入与调整。
+
+## 安装与运行
+
+与原项目一致（见下方原作者 README）：`python app/install.py` 首次安装依赖与模型，`python app/launch.py` 启动。
+Windows 下 `app/launch.py` 已自动为 WebView2 添加 `--no-sandbox` 兼容参数（解决部分机器 HUD 黑屏 / 渲染进程崩溃）。
+
+---
+
+## 原项目文档（原作者 shitoudaidi 的 README，正文未改动）
+
 # J.A.R.V.I.S · 贾维斯 2.0
 
 一个跑在你自己电脑上的私人助理：一直在后台听 “Hey Jarvis”，用电影里的英式管家声音回答，全息 HUD 显示它在做什么。

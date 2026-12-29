@@ -1,4 +1,4 @@
-"""Jarvis's abilities as folders, so it can grow new ones without touching its own program.
+"""铁蛋系统's abilities as folders, so it can grow new ones without touching its own program.
 
   ~/.jarvis/skills/<name>/          installed: the voice layer loads these at every reply
   ~/.jarvis/lab/skills-trial/<name>/ built by the brain, waiting for the user's approval
@@ -7,7 +7,7 @@
 Each folder holds SKILL.md (name, description), and optionally tool.py (TOOLS + run(name, args)) and test.json.
 Installed skills also appear in the brain's own skill catalogue (see brainlink.PROFILE_PATCH).
 
-The learning list (~/.jarvis/memory/learning.json) is what Jarvis could not do yet: it adds to it when it has to say
+The learning list (~/.jarvis/memory/learning.json) is what 铁蛋系统 could not do yet: it adds to it when it has to say
 "I can't do that yet", and the user approves, rejects or forgets entries."""
 import importlib.util, json, re, shutil, sys, time, traceback
 from pathlib import Path
@@ -111,11 +111,20 @@ def test(name, where="trial"):
     names = {t.get("function", {}).get("name") for t in getattr(mod, "TOOLS", [])}
     clash = sorted(n for n in names if n in RESERVED)
     if clash:
-        return {"ok": False, "error": f"tool names taken by Jarvis's core: {clash}"}
+        return {"ok": False, "error": f"tool names taken by 铁蛋系统's core: {clash}"}
     try:
-        cases = json.loads((folder / "test.json").read_text(encoding="utf-8"))
+        raw = (folder / "test.json").read_text(encoding="utf-8")
+        try:
+            cases = json.loads(raw)
+        except Exception:
+            import ast
+            cases = ast.literal_eval(raw)           # local models sometimes write Python-style dicts
     except Exception as e:
         return {"ok": False, "error": f"test.json missing or invalid: {e}"}
+    if isinstance(cases, dict):                 # accept {"cases": [...]} as well as the original top-level list
+        cases = cases.get("cases") or cases.get("tests") or []
+    if not isinstance(cases, list):
+        return {"ok": False, "error": "test.json must be a list of cases (or {\"cases\": [...]})"}
     results, passed = [], 0
     for c in cases[:40]:
         t0 = time.time()
@@ -269,6 +278,8 @@ def voice_tools():
 
 
 def manage(action="list", name="", **_):
+    if action == "note":
+        return note_cannot_do(what=name)
     if action == "list":
         from . import review
         return {"ok": True, **listing(), "learning": [i for i in _learn_load() if i["state"] in ("new", "approved", "building", "trial", "stuck")],

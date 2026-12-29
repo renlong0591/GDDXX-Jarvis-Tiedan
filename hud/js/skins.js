@@ -29,6 +29,12 @@ body.demo #skinBg{opacity:0}
 #skinPick .sw i{flex:1}
 #skinPick b{font-weight:400;font-size:13.5px;letter-spacing:1px}
 #skinPick em{font-style:normal;font-size:10.5px;color:var(--ink-3);letter-spacing:.5px}
+#skinPick .hd.sub{margin-top:4px;padding-top:11px;border-top:1px solid var(--line);letter-spacing:1px}
+#skinPick .core-grid{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#skinPick .core-grid button{flex-direction:row;align-items:center;justify-content:center;gap:0;padding:6px 4px;text-align:center;font-size:11.5px;letter-spacing:.3px;color:var(--ink-2);letter-spacing:.5px}
+#skinPick .core-grid button:hover{color:var(--ink)}
+#skinPick .core-grid button[aria-pressed="true"]{color:var(--ink0);background:rgba(var(--sk-pri),.12)}
+@media (max-width:620px){#skinPick .core-grid{grid-template-columns:repeat(3,1fr)}}
 #skinToast{position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:60;padding:7px 18px;border:1px solid rgba(var(--sk-pri),.45);background:rgba(var(--sk-pnl),.8);
   color:var(--ink);font-size:13px;letter-spacing:3px;opacity:0;transition:opacity .35s;pointer-events:none}
 #skinToast.on{opacity:1}
@@ -92,7 +98,7 @@ $('#stage').after(skinBg);
    acc = second hue, accl = its light tone, acch = its hot tone, accp = its pale tone, bg / pnl / wbg = backgrounds,
    ink0..3 = text levels. core: warm / cool = the two families of particle colours, neb = nebula tint */
 const SKINS = [
-  { id: 'jarvis', name: '默认', en: 'J.A.R.V.I.S',
+  { id: 'jarvis', name: '默认', en: '铁蛋系统',
     roles: { pri: '127,219,255', line: '140,200,225', soft: '159,221,245', hi: '228,248,255', deep: '60,140,200', ink: '220,239,247',
       acc: '255,174,107', accl: '255,194,122', acch: '255,140,60', accp: '255,227,200', bg: '2,5,9', pnl: '4,12,18', wbg: '22,12,4',
       ink0: '232,245,250', ink2: '163,192,204', ink3: '94,127,141' },
@@ -154,7 +160,7 @@ function skinBgBuild(kind) {
       <defs><path id="skTxt" d="M500 500m-488 0a488 488 0 1 1 976 0a488 488 0 1 1 -976 0"/></defs>
       <g class="rot"><g class="cells" fill="rgba(${SKC.pri},.07)" stroke="none">${cells}</g></g>
       <g class="rot2" stroke="rgba(${SKC.pri},.35)" stroke-width="1">${ticks}<circle cx="500" cy="500" r="399" fill="none" stroke="rgba(${SKC.pri},.18)"/>
-        <text font-family="Michroma, sans-serif" font-size="11" letter-spacing="6" fill="rgba(${SKC.pri},.45)" stroke="none"><textPath href="#skTxt">J.A.R.V.I.S · NEURAL LINK · CORE SYNC · 72 × 6 · TOKEN FLOW · SYNAPSE BUS · HUD RING · STANDING BY · </textPath></text></g>
+        <text font-family="Michroma, sans-serif" font-size="11" letter-spacing="6" fill="rgba(${SKC.pri},.45)" stroke="none"><textPath href="#skTxt">铁蛋系统 · NEURAL LINK · CORE SYNC · 72 × 6 · TOKEN FLOW · SYNAPSE BUS · HUD RING · STANDING BY · </textPath></text></g>
       <circle cx="500" cy="500" r="486" fill="none" stroke="rgba(${SKC.acc},.25)" stroke-dasharray="2 10"/></svg></div>`;
     const paths = [...skinBg.querySelectorAll('.cells path')], lvl = new Float32Array(72).fill(0.2);
     let sweep = 0;
@@ -198,7 +204,7 @@ function skCoreSet(kind) {
   fibers.visible = core.visible = !SK.core;
   if (!SK.core) { orbits.visible = true; labelBox.style.opacity = ''; }
 }
-/* 熔炉 · Jarvis core (Claude, 2026-10-28). Rewritten for the Jarvis scene after studying the FORGE theme: a black hole
+/* 熔炉 · 铁蛋系统 core (Claude, 2026-10-28). Rewritten for the 铁蛋系统 scene after studying the FORGE theme: a black hole
    wrapped in fourteen particle ribbons, dust on tilted orbits, a slowly turning tick ring.
    idle = ribbons swirl round the hole and breathe; listening = brighter, cooler, ribbons draw in a little;
    thinking = the ribbons collapse into one flat glowing ring; speaking = ribbons shimmer with the voice and a shock ring

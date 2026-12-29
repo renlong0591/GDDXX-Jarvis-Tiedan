@@ -1,4 +1,4 @@
-"""Jarvis's nightly review: read back a day of conversations and work, find what went wrong or was missing, and
+"""铁蛋系统's nightly review: read back a day of conversations and work, find what went wrong or was missing, and
 propose what to fix or learn. Nothing is changed by the review itself; the user decides in the morning.
 
   ~/.jarvis/memory/reviews/<day>.json    {"day", "made", "summary_en", "summary_zh", "proposals": [...], "reported"}
@@ -6,7 +6,7 @@ propose what to fix or learn. Nothing is changed by the review itself; the user 
 A proposal is {"id", "kind": "learn" | "fix" | "habit", "title", "why", "evidence", "plan", "state"}:
   learn  an ability it lacks: goes on the learning list once approved, and the brain builds it at night
   habit  a change in how it behaves that a written recipe (a SKILL.md with no code) can carry
-  fix    a fault in Jarvis's own program: the brain may not edit its core, so it is reported for the user to act on
+  fix    a fault in 铁蛋系统's own program: the brain may not edit its core, so it is reported for the user to act on
 States: new -> approved / rejected; approved learn/habit -> building -> trial -> learned."""
 import json, re, time
 from datetime import datetime, timedelta
@@ -50,7 +50,7 @@ def _signals(conv, work):
         if CORRECTION.search(c["en"]):
             out.append(f"user correction at {memory._when(c['t'])}: {c['en'][:120]}")
         if re.search(r"\bsir\b|先生", c["en"], re.I) and re.search(r"[a-z]", c["en"], re.I):
-            out.append(f"possible self-echo (user line sounds like Jarvis) at {memory._when(c['t'])}: {c['en'][:120]}")
+            out.append(f"possible self-echo (user line sounds like 铁蛋系统) at {memory._when(c['t'])}: {c['en'][:120]}")
     seen = {}
     for c in you:
         k = re.sub(r"\W", "", c["en"])[:16]
@@ -63,27 +63,27 @@ def _signals(conv, work):
 
 
 def _transcript(conv, work, limit=14000):
-    rows = [(c["t"], f"[{memory._when(c['t'])[11:]}] {'USER' if c['who'] == 'you' else 'JARVIS'}{'(' + c['via'] + ')' if c.get('via') else ''}: {c['en'][:300]}") for c in conv]
+    rows = [(c["t"], f"[{memory._when(c['t'])[11:]}] {'USER' if c['who'] == 'you' else '铁蛋系统'}{'(' + c['via'] + ')' if c.get('via') else ''}: {c['en'][:300]}") for c in conv]
     rows += [(w["t"], f"[{memory._when(w['t'])[11:]}] TOOL {w['tool']} {json.dumps(w.get('args'), ensure_ascii=False)[:120]} -> {json.dumps(w.get('result'), ensure_ascii=False)[:160]}") for w in work]
     text = "\n".join(r for _, r in sorted(rows))
     return text[-limit:]
 
 
-PROMPT = """You are reviewing one day of J.A.R.V.I.S., a voice assistant on the user's computer, the way a careful engineer
-reviews logs. Below: what was said (USER / JARVIS) and every tool call with its result, then signals a script found.
+PROMPT = """You are reviewing one day of 铁蛋系统., a voice assistant on the user's computer, the way a careful engineer
+reviews logs. Below: what was said (USER / 铁蛋系统) and every tool call with its result, then signals a script found.
 
 Find, in order of importance:
-1. Times Jarvis said it did something that no tool call in that turn did, or a tool returned an error.
+1. Times 铁蛋系统 said it did something that no tool call in that turn did, or a tool returned an error.
 2. Times the user had to correct it, repeat themselves, or gave up.
-3. Things the user asked for that no tool could do (Jarvis said it can't, or dodged).
+3. Things the user asked for that no tool could do (铁蛋系统 said it can't, or dodged).
 4. Behaviour the user disliked (too long, wrong language, answering its own echo, etc.).
 
 Then propose at most 5 changes. Each: kind "learn" (a new ability to build), "habit" (a change in behaviour a written
-recipe can carry) or "fix" (a fault in Jarvis's own program that only the user can repair). Be concrete and honest:
+recipe can carry) or "fix" (a fault in 铁蛋系统's own program that only the user can repair). Be concrete and honest:
 only what the log shows, quote the evidence briefly. If the day went fine, say so and propose nothing.
 
 Reply with JSON only:
-{"summary_en": "one or two spoken sentences for Jarvis to say, as a butler, addressing the user as {name}",
+{"summary_en": "one or two spoken sentences for 铁蛋系统 to say, as a butler, addressing the user as {name}",
  "summary_zh": "the same in Chinese",
  "proposals": [{"kind": "learn|habit|fix", "title": "short, Chinese", "why": "Chinese, one sentence",
                 "evidence": "quote or time", "plan": "Chinese, how to do it, one or two sentences"}]}
@@ -192,12 +192,16 @@ def night_task():
     return items[0] if items else None
 
 
-def night_prompt(item):
+def night_prompt(item, local=False):
     kind = item.get("kind", "learn")
-    return (f"夜间自学（用户已批准，无人值守）。学习清单 id：{item['id']}\n"
+    head = (f"学习任务（用户已批准）。学习清单 id：{item['id']}\n"
             f"要学会的：{item['what']}\n" + (f"用户当时的原话或证据：{item.get('asked', '')}\n" if item.get("asked") else "") +
-            (f"计划：{item['plan']}\n" if item.get("plan") else "") +
-            ("这是一个习惯类改进：写一个只有 SKILL.md 的说明型技能就够了，不要写代码。\n" if kind == "habit" else "") +
+            (f"计划：{item['plan']}\n" if item.get("plan") else ""))
+    habit = "这是一个习惯类改进：写一个只有 SKILL.md 的说明型技能就够了，不要写代码。\n" if kind == "habit" else ""
+    if local:
+        return (head + habit + "用学习工具在 skills-trial 里完成它：先调 learning_update，再用 skill_write_file 写 SKILL.md / tool.py / test.json，"
+                "最后用 skill_test 测到通过。完成后用两三句中文总结：做了什么、怎么用、还有什么不确定。")
+    return (head + habit +
             "按 AGENTS.md 的规则在 skills-trial 里完成它：先调用 jarvis_learning_update 标记为 building，做完必须用 "
             "jarvis_skill_test 测试通过。整个过程控制在 25 分钟内，遇到需要用户同意的操作就跳过并说明。"
             "最后用两三句中文总结：做了什么、怎么用、还有什么不确定。")
@@ -263,5 +267,5 @@ def start_learning(item=None, on_done=None, limit=25 * 60):
         if on_done:
             on_done(item, tested, answer)
     timer.start()
-    brainlink.BRAIN.prompt(night_prompt(item), done=done)
+    brainlink.BRAIN.prompt(night_prompt(item, local=True), done=done, learning=True)
     return {"ok": True, "learning": item["what"], "note": "the brain is working on it in the brain window; it takes up to 25 minutes"}

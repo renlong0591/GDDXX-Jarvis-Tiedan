@@ -1,5 +1,10 @@
 # Third-party components
 
+> **修改版说明（铁蛋系统 · 修改版，2026-12-29）**
+> 本文件沿用自原项目 [shitoudaidi/GDDXX-Jarvis](https://github.com/shitoudaidi/GDDXX-Jarvis)（GPL-3.0），
+> 以下原有第三方组件与模型来源、许可声明完整保留，版权归各原作者所有。
+> 本修改版未删除、未替换原项目的任何版权与许可声明；修改内容见 [MODIFICATIONS.md](MODIFICATIONS.md)。
+
 Jarvis itself is GPL-3.0 (see LICENSE). It includes or downloads the following, each under its own licence.
 
 ## Included in this repository
@@ -53,3 +58,15 @@ The installers bundle a Python runtime from [python-build-standalone](https://gi
 
 J.A.R.V.I.S. is a character from Marvel films; this is an unofficial fan project with no affiliation. Starship, Tesla
 Roadster and Optimus demos show public information about those products; names belong to their owners.
+
+
+## 本修改版新增的数据源与代码（2026-12-29）
+
+| 组件 | 位置 / 来源 | 许可 | 说明 |
+|---|---|---|---|
+| 皮肤工坊 · DaisyUI 主题 | https://github.com/saadeghi/daisyui （经 jsDelivr 下载 CSS 主题文件） | MIT | 仅在用户下载皮肤时联网读取配色数值，不随本仓库分发主题文件 |
+| 皮肤工坊 · Catppuccin 调色板 | https://github.com/catppuccin/palette | MIT | 仅在用户下载皮肤时联网读取 `palette.json` 配色数值 |
+| 皮肤工坊 · Agent 战术大屏主题 | https://github.com/CYBERDADDYLEO/agent-display | PolyForm Noncommercial 1.0.0 | 仅运行时解析配色数值，不随本仓库分发其代码或资源；对应皮肤仅供非商业使用 |
+| 新增 7 个核心与皮肤工坊代码 | `hud/js/cores/extra.js`、`hud/js/cores/extra2.js`、`hud/js/skin-store.js`、`jarvis/skins.py` 等 | GPL-3.0（本修改版原创） | 核心动画均为本地 Three.js / GLSL 原创实现，未拷贝上述项目代码 |
+
+原项目 `NOTICE.md` 中关于 8 套皮肤“借鉴 agent-display 视觉语言、核心代码为本项目原创”的说明继续有效，并同样适用于本修改版新增的 7 个核心。

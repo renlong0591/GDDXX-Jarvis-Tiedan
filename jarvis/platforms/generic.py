@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 NAME = "computer"
 
@@ -43,18 +44,37 @@ def open_camera(want=lambda: True, send=lambda m: None, backend=None):
 
 
 class MediaPipeHands:
+    """MediaPipe Tasks API hand landmarker (mediapipe >= 1.x removed mp.solutions.hands)."""
+
+    MODEL = Path(__file__).resolve().parents[2] / "models" / "hand_landmarker.task"
+
     def __init__(self):
+        if not self.MODEL.exists():
+            raise RuntimeError(f"hand landmarker model missing: {self.MODEL}")
+        import cv2
         import mediapipe as mp
-        self.mp = mp.solutions.hands.Hands(static_image_mode=False, max_num_hands=2, model_complexity=0,
-                                           min_detection_confidence=0.5, min_tracking_confidence=0.4)
+        from mediapipe.tasks import python as mp_tasks
+        from mediapipe.tasks.python import vision
+        opts = vision.HandLandmarkerOptions(
+            base_options=mp_tasks.BaseOptions(model_asset_path=str(self.MODEL)),
+            running_mode=vision.RunningMode.IMAGE,
+            num_hands=2,
+            min_hand_detection_confidence=0.5,
+            min_hand_presence_confidence=0.4,
+            min_tracking_confidence=0.4,
+        )
+        self.mp = mp
+        self.cv2 = cv2
+        self.landmarker = vision.HandLandmarker.create_from_options(opts)
 
     def detect(self, frame):
-        import cv2
-        res = self.mp.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        img = self.mp.Image(image_format=self.mp.ImageFormat.SRGB,
+                            data=self.cv2.cvtColor(frame, self.cv2.COLOR_BGR2RGB))
+        res = self.landmarker.detect(img)
         out = []
-        for lm in (res.multi_hand_landmarks or [])[:2]:
+        for lm in (res.hand_landmarks or [])[:2]:
             # MediaPipe: origin top-left of the camera image. HUD: mirrored, origin top-left.
-            out.append({name: (1.0 - lm.landmark[i].x, lm.landmark[i].y) for i, name in MP_JOINTS.items()})
+            out.append({name: (1.0 - lm[i].x, lm[i].y) for i, name in MP_JOINTS.items()})
         return out
 
 

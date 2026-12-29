@@ -39,7 +39,7 @@ def stop(p):
 def main():
     svc = start_service()
     try:
-        webview.create_window("Jarvis", str(ROOT / "hud" / "index.html"), width=1440, height=900,
+        webview.create_window("铁蛋系统", str(ROOT / "hud" / "index.html"), width=1440, height=900,
                               min_size=(1100, 700), background_color="#000000")
         # private_mode: no disk cache, so an updated HUD shows on the next launch
         webview.start(http_server=True, private_mode=True)

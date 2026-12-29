@@ -16,8 +16,9 @@ from pathlib import Path
 
 from . import config
 
-CORE = ["screen", "sysmon", "schedule", "memory", "voiceprint", "hologram"]
+CORE = ["screen", "weather", "sysmon", "schedule", "memory", "voiceprint", "hologram"]
 PLUGINS = sorted(m.name for m in pkgutil.iter_modules([str(Path(__file__).parent / "plugins")]))   # every module in plugins/
+EXTRA = ["generalskills", "news"]   # built-in every-day skills, then the real headline feed (after plugins so Earth keeps priority)
 LAST = "skills"          # learned abilities come last, so a built-in tool always keeps its name
 
 _mods = {}
@@ -26,8 +27,8 @@ _mods = {}
 class Ctx:
     """Hooks the service hands to tool sources."""
     ui = staticmethod(lambda msg: None)               # send a message to the HUD
-    say_alone = staticmethod(lambda en, zh="": False)  # speak on Jarvis's own initiative, when nobody is mid-conversation
-    narrate = staticmethod(lambda en, zh="": None)     # speak after whatever Jarvis is saying now
+    say_alone = staticmethod(lambda en, zh="": False)  # speak on 铁蛋系统's own initiative, when nobody is mid-conversation
+    narrate = staticmethod(lambda en, zh="": None)     # speak after whatever 铁蛋系统 is saying now
     gen = staticmethod(lambda: 0)                      # conversation counter: moves on when the user cuts in
 
 
@@ -55,6 +56,7 @@ def _load(name, plugin):
 def sources():
     out = [_load(n, False) for n in CORE]
     out += [_load(n, True) for n in PLUGINS if config.plugin_on(n)]
+    out += [_load(n, False) for n in EXTRA]
     out.append(_load(LAST, False))
     return [m for m in out if m is not None and hasattr(m, "provide")]
 

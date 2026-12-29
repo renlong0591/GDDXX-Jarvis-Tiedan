@@ -1,8 +1,8 @@
 'use strict';
 /* <<core:factory */
-/* 工坊 · Jarvis core (Claude, 2026-10-29). Rewritten for the Jarvis scene after studying the FACTORY theme (a robot workshop
-   building machines). Here the workshop builds Jarvis itself: a mechanical core of armour plates round a glowing reactor, on a
-   platform, with four robot arms. The thirteen plates of the equator are Jarvis's abilities, each named on its plate.
+/* 工坊 · 铁蛋系统 core (Claude, 2026-10-29). Rewritten for the 铁蛋系统 scene after studying the FACTORY theme (a robot workshop
+   building machines). Here the workshop builds 铁蛋系统 itself: a mechanical core of armour plates round a glowing reactor, on a
+   platform, with four robot arms. The thirteen plates of the equator are 铁蛋系统's abilities, each named on its plate.
    idle = the core turns, plates shut, arms parked, the reactor breathes; listening = the equator plates lift a little in a
    wave, the hearing plate glows and the reactor pulses with the mic; thinking = the plate rings turn against each other and
    the arms weld at the core, sparks flying; an ability put to use = its plate swings out, the arms converge on it and weld it
@@ -115,7 +115,7 @@ SKCORES.factory = function () {
   const emit = (p, n) => { for (let i = 0; i < n; i++) { const k = spN = (spN + 1) % NS; spP.set([p.x, p.y, p.z], k * 3); const a = rng() * TAU, u = rng() * 2 - 1, s = 0.3 + rng() * 0.9, q = Math.sqrt(1 - u * u);
     spV.set([Math.cos(a) * q * s, Math.abs(u) * s * 0.8 + 0.2, Math.sin(a) * q * s], k * 3); spL[k] = 0.4 + rng() * 0.6; } };
 
-  /* ---- what Jarvis is doing ---- */
+  /* ---- what 铁蛋系统 is doing ---- */
   const open = FU.uOpen.value, glowP = FU.uGlowP.value, ev = new Float32Array(NA);
   const eqK = (i) => BANDS[0].n + i;                                          /* plate index of ability i */
   let mic = 0, build = -1, buildT = 0;

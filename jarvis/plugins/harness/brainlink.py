@@ -1,253 +1,165 @@
-"""Jarvis's deep brain: a long-lived DeepSeek Harness session, driven over the Agent Client Protocol (ACP).
+"""铁蛋系统's deep brain, backed by the user's local OpenAI-compatible LLM (LM Studio by default).
 
-The voice layer stays quick and simple. Big jobs (building a new ability, fixing an old one, anything that needs
-planning, files and tests) go to the brain window, where this module keeps one Harness process running:
-
-  dsh --profile jarvis   (an ACP profile: deepseek-flash, which can see images, plus Jarvis's skill folders)
-
-Its workspace is ~/.jarvis/lab. The brain may write only there: new abilities go into lab/skills-trial and only the
-user's approval (skills.promote) moves them into ~/.jarvis/skills, where the voice layer loads them. Every step it
-takes is streamed to the HUD; anything that needs permission is asked in the brain window.
-
-A self-check runs once per version and writes ~/.jarvis/brain-check.json, so it can be read back from outside."""
-import json, os, queue, subprocess, threading, time, urllib.request
-from pathlib import Path
-
-from ... import config
-from ...paths import DATA as JARVIS, HOME
-LAB = JARVIS / "lab"
-TRIAL = LAB / "skills-trial"
-LIVE = JARVIS / "skills"
-DSH_HOME = HOME / ".dsh"
-PROFILE = "jarvis"
-from . import dsh as _dsh
-CHECK = JARVIS / "brain-check.json"
-SESSION_FILE = LAB / "session.json"
-EFFORT_FILE = JARVIS / "brain-effort.json"
-EFFORT_LEVELS = ("low", "high", "max")     # the three tiers DeepSeek-V4.1-Flash advertises: 低 / 中 / 高
-DEFAULT_EFFORT = "high"                     # 中档, the provider's own default
-UI = None          # set by the service: UI(message) broadcasts to the HUD
-
-# DeepSeek list prices, CNY per million tokens, [off-peak, peak] — same table as the Harness cost meter (2026-09).
-# Peak is Beijing time, Mon-Fri 09:00-12:00 and 14:00-18:00; off-peak is half price.
-PRICES = {
-    "deepseek-flash": {"cacheHit": (0.02, 0.04), "cacheMiss": (1.0, 2.0), "output": (4.0, 8.0)},
-    "deepseek-v4-flash": {"cacheHit": (0.02, 0.04), "cacheMiss": (1.0, 2.0), "output": (4.0, 8.0)},
-    "deepseek-v4-flash-vision-exp": {"cacheHit": (0.02, 0.04), "cacheMiss": (1.0, 2.0), "output": (4.0, 8.0)},
-    "deepseek-v4-pro": {"cacheHit": (0.15, 0.3), "cacheMiss": (4.5, 9.0), "output": (13.5, 27.0)},
-}
-DEFAULT_MODEL = "deepseek-flash"
-BALANCE_URL = "https://api.deepseek.com/user/balance"
-BALANCE_TTL = 60.0
-USAGE_TTL = 4.0            # at most one log read every few seconds per tab
-
-# Read the Harness session log (concatenated zstd frames of JSONL) and sum each model call's token buckets.
-# Node ships with the Harness and is the only zstd decoder guaranteed to be present.
-USAGE_JS = r"""
-const fs = require('fs'), z = require('zlib');
-const b = fs.readFileSync(process.argv[1]);
-const offs = [];
-for (let i = 0; i + 3 < b.length; i++) if (b[i] === 0x28 && b[i+1] === 0xb5 && b[i+2] === 0x2f && b[i+3] === 0xfd) offs.push(i);
-let text = '';
-for (let k = 0; k < offs.length; k++) {
-  try { text += z.zstdDecompressSync(b.subarray(offs[k], k + 1 < offs.length ? offs[k+1] : b.length)).toString('utf8'); } catch (_) {}
-}
-const isPeak = ms => {
-  const d = new Date(ms + 8 * 3600e3), w = d.getUTCDay();
-  if (w === 0 || w === 6) return false;
-  const m = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return (m >= 540 && m < 720) || (m >= 840 && m < 1080);
-};
-const buckets = {};
-for (const line of text.split('\n')) {
-  if (!line) continue;
-  let d; try { d = JSON.parse(line); } catch (_) { continue; }
-  if (d.type !== 'assistant/message' || !d.data || !d.data.usage) continue;
-  const u = d.data.usage, model = (d.data.message && d.data.message.source && d.data.message.source.model) || 'deepseek-flash';
-  const peak = isPeak(d.time), key = model + '|' + peak;
-  const x = buckets[key] || (buckets[key] = { model, peak, calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 });
-  for (const f of ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens','totalTokens']) x[f] += u[f] || 0;
-  x.calls++;
-}
-console.log(JSON.stringify({ buckets: Object.values(buckets) }));
+The BRAIN window uses the same model, base URL and API key as 铁蛋系统's voice layer
+(~/.jarvis/config.json), so no external DeepSeek Harness (`dsh`) is required. Conversations,
+streaming replies and tool calls all run locally. The HUD protocol is unchanged:
+{"type": "brain", "kind": "status|say|think|tool|effort|usage|usage_stats|model|error|open", ...}.
 """
+import json
+import os
+import threading
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime
 
-_BALANCE = {"at": 0.0, "data": None}
-_BALANCE_LOCK = threading.Lock()
+from ... import config, tools
+from ...paths import DATA
 
-
-def _node():
-    """The Node binary shipped beside the Harness (zstd support), or one on PATH."""
-    env = os.environ.get("JARVIS_NODE")
-    if env and Path(env).exists():
-        return env
-    roots = sorted([*(DSH_HOME / "dsh-runtimes").glob("*/dependencies/node/bin/node"),
-                    *(DSH_HOME / "dsh-runtimes").glob("*/dependencies/node/node.exe")])
-    for p in reversed(roots):
-        if p.exists():
-            return str(p)
-    import shutil
-    return shutil.which("node") or ""
-
-
-def _session_log(sid):
-    if not sid:
-        return None
-    hits = list((DSH_HOME / "sessions").glob(f"*/{sid}/session.v4.jsonl.zstd"))
-    return max(hits, key=lambda p: p.stat().st_mtime) if hits else None
+UI = None                         # set by the service: UI(message) broadcasts to the HUD
+EFFORT_FILE = DATA / "brain-effort.json"
+CHECK = DATA / "brain-check.json"
+EFFORT_LEVELS = ("low", "high", "max")
+DEFAULT_EFFORT = "high"
+BUDGET = {"low": 1024, "high": 2048, "max": 4096}
+TEMPERATURE = {"low": 0.4, "high": 0.5, "max": 0.6}
+KEEP = 24                         # max messages kept per conversation tab
+VISION_HINTS = ("vl", "vision", "llava", "qwen2.5-vl", "gemma-4", "internvl")
 
 
-def _read_usage(path):
-    """Summed token buckets for one session log, or raise with a short reason."""
-    node = _node()
-    if not node:
-        raise RuntimeError("no Node runtime found for zstd")
-    r = subprocess.run([node, "-e", USAGE_JS, str(path)], capture_output=True, text=True, timeout=15)
-    if r.returncode != 0:
-        raise RuntimeError((r.stderr or r.stdout or "node failed").strip()[:200])
-    return json.loads(r.stdout or "{}").get("buckets") or []
+LEARNING_GUIDE = (
+    "\n\n【技能学习任务（本机 skills-trial）】\n"
+    "把任务里「要学会的」做成一个可被语音调用、可测试的技能，全部用工具完成：\n"
+    "1. 调 learning_update(id=\"<学习清单 id>\", skill=\"<英文小写-短横线目录名>\")，例如 skill=\"reverse-text\"。\n"
+    "2. 用 skill_write_file 在 \"<skill>/\" 目录写三个文件（路径相对 skills-trial）：\n"
+    "   - SKILL.md：第一行 ---，然后 name: <中文名>，description: <一句话>，再一行 ---，之后写用法说明。\n"
+    "   - tool.py：必须定义\n"
+    "       TOOLS = [{\"type\": \"function\", \"function\": {\"name\": \"<工具名>\", \"description\": \"...\", \"parameters\": {\"type\": \"object\", \"properties\": {...}, \"required\": [...]}}}]\n"
+    "       def run(name, args):\n"
+    "           if name == \"<工具名>\":\n"
+    "               ...处理 args...\n"
+    "               return {\"ok\": True, ...结果...}\n"
+    "           return {\"ok\": False, \"error\": \"unknown tool\"}\n"
+    "     工具名不要用 铁蛋系统 内置名（set_screen、control_home_device、get_system_status、manage_schedule、voiceprint、manage_abilities 等）；只用 Python 标准库，不访问网络、不写 skills-trial 以外的文件。\n"
+    "   - test.json：JSON 数组，元素是用例。必须是严格 JSON（键和字符串都用双引号，不能有注释、单引号或尾逗号）。示例：[{\"tool\": \"<工具名>\", \"args\": {\"text\": \"abc\"}, \"expect\": {\"ok\": true, \"result\": \"cba\"}}]。至少 1 个用例；expect 的每个键值都会与 run() 返回值精确比较，所以先自己把结果算清楚。\n"
+    "3. 调 skill_test(name=\"<skill>\")，必须 \"ok\": true 且 passed == total；不通过就用 skill_read_file 读回文件修改后重试。\n"
+    "4. 成功后用两三句中文总结：做了什么、怎么用、还有什么不确定。"
+)
 
 
-def _cost_of(buckets):
-    """CNY cost of the token buckets, pricing each call in its own peak/off-peak window."""
-    total = 0.0
-    for b in buckets:
-        row = PRICES.get(b.get("model"), PRICES[DEFAULT_MODEL])
-        tier = 1 if b.get("peak") else 0
-        total += (b.get("inputTokens", 0) * row["cacheMiss"][tier] +
-                  b.get("cacheWriteTokens", 0) * row["cacheMiss"][tier] +
-                  b.get("cacheReadTokens", 0) * row["cacheHit"][tier] +
-                  b.get("outputTokens", 0) * row["output"][tier]) / 1e6
-    return round(total, 6)
+def _learning_tools():
+    """Tools for a learning job: the local model has no file tools of its own."""
+    from ... import skills as _skills
+    from ...paths import LAB
+    trial = (LAB / "skills-trial").resolve()
+
+    def _safe(path):
+        rel = str(path or "").replace("\\", "/").strip().lstrip("/")
+        if not rel or ".." in rel.split("/"):
+            return None
+        p = (trial / rel).resolve()
+        return p if (p == trial or trial in p.parents) else None
+
+    def write_file(path="", content=""):
+        p = _safe(path)
+        if p is None:
+            return {"ok": False, "error": "path must be inside skills-trial (relative, no ..)"}
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(str(content), encoding="utf-8")
+        return {"ok": True, "path": str(p.relative_to(trial))}
+
+    def read_file(path=""):
+        p = _safe(path)
+        if p is None or not p.exists() or not p.is_file():
+            return {"ok": False, "error": "no such file in skills-trial"}
+        return {"ok": True, "content": p.read_text(encoding="utf-8", errors="replace")[:8000]}
+
+    def learning_update(id="", skill=""):
+        items = _skills._learn_load()
+        for it in items:
+            if it.get("id") == id:
+                it["state"], it["skill"] = "building", skill
+                _skills._learn_save(items)
+                return {"ok": True, "item": it}
+        return {"ok": False, "error": "no such learning item id"}
+
+    def skill_test(name=""):
+        return _skills.test(str(name), "trial")
+
+    def list_skills():
+        return {"ok": True, **_skills.listing()}
+
+    specs = [
+        ("skill_write_file", "写文件到 ~/.jarvis/lab/skills-trial（相对路径，如 my-skill/SKILL.md）",
+         {"path": {"type": "string"}, "content": {"type": "string"}}, ["path", "content"], write_file),
+        ("skill_read_file", "读取 skills-trial 里的文件",
+         {"path": {"type": "string"}}, ["path"], read_file),
+        ("learning_update", "把学习清单某项标记为 building 并记录技能目录名",
+         {"id": {"type": "string"}, "skill": {"type": "string"}}, ["id", "skill"], learning_update),
+        ("skill_test", "运行试用技能的 test.json，返回每个用例结果",
+         {"name": {"type": "string"}}, ["name"], skill_test),
+        ("skills_list", "列出已安装与试用中的技能", {}, [], list_skills),
+    ]
+    schemas, run = [], {}
+    for name, desc, props, req, fn in specs:
+        schemas.append({"type": "function", "function": {
+            "name": name, "description": desc,
+            "parameters": {"type": "object", "properties": props, "required": req}}})
+        run[name] = fn
+    return schemas, run
 
 
-def account_balance():
-    """The account's remaining balance, cached for a minute. Never raises: returns {error} instead."""
-    now = time.time()
-    with _BALANCE_LOCK:
-        if _BALANCE["data"] is not None and now - _BALANCE["at"] < BALANCE_TTL:
-            return _BALANCE["data"]
-    key = ""
-    try:
-        key = _settings_key()
-    except Exception:
-        pass
-    if not key:
+def _emit(msg):
+    if UI:
         try:
-            key = config.section("llm").get("api_key", "")
+            UI(msg)
         except Exception:
             pass
-    if not key:
-        return {"error": "no API key"}
-    try:
-        req = urllib.request.Request(BALANCE_URL, headers={"Authorization": "Bearer " + key,
-                                                           "Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=8) as r:
-            body = json.loads(r.read().decode("utf-8"))
-        rows = body.get("balance_infos") or []
-        info = rows[0] if rows else {}
-        data = {"currency": info.get("currency") or "CNY",
-                "total": float(info.get("total_balance") or 0),
-                "granted": float(info.get("granted_balance") or 0),
-                "toppedUp": float(info.get("topped_up_balance") or 0),
-                "available": body.get("is_available") is True}
-        with _BALANCE_LOCK:
-            _BALANCE["at"], _BALANCE["data"] = now, data
-        return data
-    except Exception as e:
-        msg = {"error": f"{type(e).__name__}: {e}"[:200]}
-        with _BALANCE_LOCK:
-            _BALANCE["at"] = now          # don't hammer a failing endpoint
-        return msg
-VERSION = "2"
-
-PROFILE_PACKAGE = {
-    "name": "dsh-profile-jarvis", "private": True, "dependencies": {},
-    "dsh": {"profile": {"bundles": ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-acp-app"], "patchReload": "startup"}},
-}
-PROFILE_PATCH = """# Jarvis's brain: written by Jarvis (jarvis/plugins/harness/brainlink.py). Edit with care; Jarvis rewrites it when it changes.
-- id: acp
-  name: '@deepseek-ai/dsh-acp'
-  inject:
-    - acpAppStartup
-  config:
-    provider: deepseek-official
-    model: deepseek-flash
-- id: agent-default-model
-  name: '@deepseek-ai/dsh-agent-default-model'
-  config:
-    provider: deepseek-official
-    model: deepseek-flash
-- id: skill-filesystem
-  name: '@deepseek-ai/dsh-skill-filesystem'
-  config:
-    customSkillDirs:
-      - !!js process.env.HOME + '/.jarvis/skills'
-      - !!js process.env.HOME + '/.jarvis/lab/skills-trial'
-- id: system-prompt
-  name: '@deepseek-ai/dsh-system-prompt'
-  config:
-    personaPrefix: You are the deep brain of J.A.R.V.I.S., the user's personal assistant on their computer, powered by the {{model}} model.
-    personaSuffix: Your working directory is Jarvis's lab, ~/.jarvis/lab. Read AGENTS.md there before any build.
-"""
-
-LAB_AGENTS = """# Jarvis's lab — rules for the brain
-
-You are the part of Jarvis that thinks, plans and builds. The voice layer (quick replies, the HUD, the speaker) is
-separate and simple; it can only use abilities that are installed in `~/.jarvis/skills`.
-
-## Talking to the user
-The user reads your replies in the brain window. Reply in the language they write in, plainly and briefly. Say what
-you are about to do before long work, and what came out of it at the end.
-
-## How to give Jarvis a new ability
-An ability is a folder (a skill) with this layout:
-
-    <name>/
-      SKILL.md     frontmatter: name, description (when to use it); body: how it works, in plain words
-      tool.py      optional: Python the voice layer runs. Must define TOOLS (OpenAI-style function list) and
-                   run(name, args) -> dict. Standard library only, no network unless the task needs it,
-                   fast (under 3 s), never deletes files.
-      test.json    required when tool.py exists: [{"tool": "...", "args": {...}, "expect": {"ok": true}}, ...]
-
-1. Build it only in `skills-trial/<name>/` inside this lab. Never write to `~/.jarvis/skills`, never edit Jarvis's
-   own program or `~/.dsh`.
-2. Prefer a SKILL.md that combines tools Jarvis already has over new code. Write code only when needed.
-3. Run its tests with the `jarvis_skill_test` tool until they pass.
-4. Then tell the user what it does and that it is waiting in the trial area for their approval. Only they install it.
-
-## What you can use
-- `jarvis_memory_search`: what was said and done before.
-- `jarvis_learning_list`: things Jarvis said it could not do yet, and what the user approved for learning.
-- `jarvis_skills`: abilities installed and in trial.
-- `jarvis_skill_test`: run a trial skill's tests.
-Keep each job small. If something fails twice the same way, stop and tell the user why.
-"""
 
 
-def _settings_key():
-    base, key, _ = config.llm()
-    return key if key and "deepseek" in (base or "") else ""
+def _chat(base, key, body, timeout=300):
+    req = urllib.request.Request(
+        base.rstrip("/") + "/chat/completions",
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", **({"Authorization": "Bearer " + key} if key else {})},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
 
 
-def ensure_profile():
-    """Write the 'jarvis' Harness profile and the lab. Returns the files it wrote."""
-    wrote = []
-    prof = DSH_HOME / "profiles" / PROFILE
-    prof.mkdir(parents=True, exist_ok=True)
-    files = {prof / "package.json": json.dumps(PROFILE_PACKAGE, indent=2) + "\n",
-             prof / "cordis.yml": "# dsh profile root. Edit cordis.patch.yml, not this file.\n[]\n",
-             prof / "cordis.patch.yml": PROFILE_PATCH,
-             prof / "pnpm-workspace.yaml": "packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n",
-             LAB / "AGENTS.md": LAB_AGENTS}
-    for path, text in files.items():
-        if not path.exists() or path.read_text(encoding="utf-8") != text:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
-            wrote.append(str(path))
-    for d in (TRIAL, LIVE):
-        d.mkdir(parents=True, exist_ok=True)
-    return wrote
+def _stream(base, key, body, on_delta, canceled=None, timeout=300):
+    """Read an OpenAI-compatible SSE stream; call on_delta(delta) for every chunk."""
+    body = dict(body, stream=True)
+    req = urllib.request.Request(
+        base.rstrip("/") + "/chat/completions",
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", **({"Authorization": "Bearer " + key} if key else {})},
+    )
+    usage = None
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        for raw in r:
+            if canceled is not None and canceled.is_set():
+                break
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            try:
+                d = json.loads(data)
+            except Exception:
+                continue
+            if d.get("usage"):
+                usage = d["usage"]
+            choices = d.get("choices") or []
+            if not choices:
+                continue
+            delta = choices[0].get("delta") or {}
+            on_delta(delta)
+            if choices[0].get("finish_reason"):
+                break
+    return usage
 
 
 def load_effort():
@@ -260,152 +172,60 @@ def load_effort():
         return {}
 
 
-def mcp_servers():
-    """Jarvis's own tools, offered to every brain session as a stdio MCP server."""
-    import sys
-    here = Path(__file__).resolve().parents[2]          # the jarvis package
-    return [{"name": "jarvis", "command": sys.executable, "args": [str(here / "mcp_server.py")], "env": []}]
+def _vision(model):
+    m = (model or "").lower()
+    return any(h in m for h in VISION_HINTS)
 
 
 class Brain:
+    """One local LLM conversation per HUD tab, with 铁蛋系统's own tools available."""
+
     def __init__(self):
-        self.proc, self.lock, self.next = None, threading.Lock(), 0
-        self.pending, self.perms = {}, {}
-        self.session, self.caps, self.busy, self.error = None, {}, False, ""
-        self.text = []                  # the assistant's words in the current turn
-        self.sessions = {}              # tab -> sessionId
-        self.session_to_tab = {}        # sessionId -> tab
-        self.texts = {}                 # tab -> assistant chunks in the current turn
-        self.asked = {}                 # tab -> what it was last asked (shown on the HUD's Agent panel)
-        self.busy_tabs = set()
-        self.effort = load_effort()     # tab -> low|high|max (DeepSeek-V4.1-Flash reasoning tier)
-        self.usage_at = {}              # tab -> last time its session log was read
-        self.usage_lock = threading.Lock()
-        self.perm_tab = {}              # permission id -> tab
-        self.on_update = None           # extra listener: f(update) for the self-check
-
-    # -- process and wire -------------------------------------------------------------------------------------------
-    def start(self):
-        if self.proc and self.proc.poll() is None:
-            return True
-        DSH = _dsh()
-        if DSH is None:
-            self.error = "DeepSeek Harness is not installed"
-            return False
-        ensure_profile()
-        env = {k: v for k, v in os.environ.items() if not k.startswith("JARVIS_")}
-        key = _settings_key()
-        if key:
-            env["DEEPSEEK_API_KEY"] = key
-        LAB.mkdir(parents=True, exist_ok=True)
-        log = open(JARVIS / "brain.log", "a", encoding="utf-8")
-        log.write(f"\n=== start {time.strftime('%Y-%m-%d %H:%M:%S')}\n"); log.flush()
-        self.proc = subprocess.Popen([str(DSH), "--profile", PROFILE], cwd=LAB, env=env, stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=log, text=True, bufsize=1)
-        threading.Thread(target=self._read, daemon=True).start()
-        r = self.call("initialize", {"protocolVersion": 1, "clientCapabilities": {}}, timeout=90)
-        self.caps = r.get("agentCapabilities", {}) if isinstance(r, dict) else {}
-        return bool(self.caps)
-
-    def _send(self, obj):
-        with self.lock:
-            self.proc.stdin.write(json.dumps(obj, ensure_ascii=False) + "\n")
-            self.proc.stdin.flush()
-
-    def call(self, method, params, timeout=60):
-        self.next += 1
-        i, q = self.next, queue.Queue()
-        self.pending[i] = q
-        self._send({"jsonrpc": "2.0", "id": i, "method": method, "params": params})
-        try:
-            m = q.get(timeout=timeout)
-        except queue.Empty:
-            self.pending.pop(i, None)
-            raise TimeoutError(f"{method} timed out")
-        if "error" in m:
-            raise RuntimeError(f"{method}: {m['error'].get('message')} {json.dumps(m['error'].get('data', ''), ensure_ascii=False)[:300]}")
-        return m.get("result", {})
-
-    def _read(self):
-        for line in self.proc.stdout:
-            try:
-                m = json.loads(line)
-            except Exception:
-                continue
-            if "method" not in m and m.get("id") in self.pending:
-                self.pending.pop(m["id"]).put(m)
-            elif m.get("method") == "session/update":
-                self._update(m.get("params", {}))
-            elif m.get("method") == "session/request_permission":
-                self._permission(m)
-            elif "id" in m and "method" in m:          # anything else asked of a client: say we don't do it
-                self._send({"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": "not supported"}})
+        self.hist = {}                  # tab -> [message]
+        self.effort = load_effort()     # tab -> low|high|max
         self.busy = False
-        self.busy_tabs.clear()
-        if UI:
-            for t in list(self.sessions) or ["default"]:
-                UI({"type": "brain", "kind": "status", "state": "stopped", "effort": self.effort_for(t), "tab": t})
+        self.busy_tabs = set()
+        self.asked = {}                 # tab -> last prompt (shown on the Agent panel)
+        self.perm_tab = {}              # kept for agents.py compatibility
+        self.cancel_flags = {}          # tab -> threading.Event
+        self.stats = {}                 # tab -> cumulative token counters
+        self.error = ""
+        self.caps = {"promptCapabilities": {"image": True}}
+        self.model = (config.llm()[2] or "本地模型")
 
-    # -- sessions ---------------------------------------------------------------------------------------------------
+    # -- lifecycle -------------------------------------------------------------------------------------------
+    def start(self):
+        base, _key, model = config.llm()
+        if not base:
+            self.error = "本地大模型未接入：请在右上角菜单「大脑 模型」中配置"
+            return False
+        self.model = model or "本地模型"
+        _emit({"type": "brain", "kind": "model", "model": self.model, "base_url": base})
+        return True
+
+    def available(self):
+        return bool(config.llm()[0])
+
     def open_session(self, fresh=False, tab="default"):
-        """One Harness session per conversation tab, resumed across restarts unless fresh."""
-        if not self.start():
-            raise RuntimeError(self.error or "the brain did not start")
         tab = tab or "default"
-        sid = self.sessions.get(tab)
-        if sid and not fresh:
-            self.session = sid
-            return sid
-        old = None
-        try:
-            data = json.loads(SESSION_FILE.read_text())
-            if isinstance(data.get("tabs"), dict):
-                old = data["tabs"].get(tab)
-            elif tab == "default":
-                old = data.get("sessionId")
-        except Exception:
-            pass
-        if old and not fresh:
-            try:
-                self.call("session/resume", {"sessionId": old, "cwd": str(LAB), "mcpServers": mcp_servers()}, timeout=90)
-                self.sessions[tab] = old
-                self.session_to_tab[old] = tab
-                self.session = old
-                self._apply_effort(old, tab)
-                return old
-            except Exception as e:
-                print(f"brain: resume failed, starting fresh: {e}", flush=True)
-        r = self.call("session/new", {"cwd": str(LAB), "mcpServers": mcp_servers()}, timeout=120)
-        sid = r["sessionId"]
-        self.sessions[tab] = sid
-        self.session_to_tab[sid] = tab
-        self.session = sid
-        self._apply_effort(sid, tab)
-        self._save_sessions(tab)
-        self.request_usage(tab, force=True)
-        return sid
+        if not self.start():
+            raise RuntimeError(self.error)
+        if fresh:
+            self.hist.pop(tab, None)
+            self.stats.pop(tab, None)
+        return tab
 
-    def _save_sessions(self, tab="default"):
-        try:
-            SESSION_FILE.write_text(json.dumps({"sessionId": self.session, "tabs": self.sessions,
-                                                "last": tab, "at": time.time()}))
-        except Exception:
-            pass
+    def new_conversation(self, tab="default"):
+        tab = tab or "default"
+        self.cancel(tab)
+        self.hist.pop(tab, None)
+        self.stats.pop(tab, None)
+        return tab
 
-    def _stored_sid(self, tab="default"):
-        """The session id remembered for a tab, without resuming the ACP session."""
-        try:
-            data = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
-            tabs = data.get("tabs") if isinstance(data, dict) else None
-            if isinstance(tabs, dict) and tabs.get(tab):
-                return tabs[tab]
-            if tab == "default" and isinstance(data, dict):
-                return data.get("sessionId")
-        except Exception:
-            pass
-        return None
+    def close_session(self, tab="default"):
+        return self.new_conversation(tab)
 
-    # -- reasoning tier (DeepSeek-V4.1-Flash: low / high / max = 低 / 中 / 高) ------------------------------------------
+    # -- effort / usage --------------------------------------------------------------------------------------
     def effort_for(self, tab="default"):
         return self.effort.get(tab or "default", DEFAULT_EFFORT)
 
@@ -415,294 +235,221 @@ class Brain:
         except Exception:
             pass
 
-    def _apply_effort(self, sid, tab):
-        """Tell one ACP session which reasoning tier to use. Never raises: an older Harness may not offer the knob."""
-        level = self.effort_for(tab)
-        try:
-            self.call("session/set_config_option",
-                      {"sessionId": sid, "configId": "reasoning_effort", "value": level}, timeout=30)
-            return True, ""
-        except Exception as e:
-            return False, str(e)[:300]
-
     def set_effort(self, tab="default", level=None):
-        """Switch one conversation's tier now and remember it for the next session in that tab."""
         tab = tab or "default"
         level = level if level in EFFORT_LEVELS else DEFAULT_EFFORT
         self.effort[tab] = level
         self._save_effort()
-        sid = self.sessions.get(tab)
-        ok, err = True, ""
-        if sid and self.proc and self.proc.poll() is None:
-            ok, err = self._apply_effort(sid, tab)
-        if UI:
-            UI({"type": "brain", "kind": "effort", "level": level, "ok": ok, "error": err, "tab": tab})
-        return {"ok": ok, "level": level, "error": err}
+        _emit({"type": "brain", "kind": "effort", "level": level, "ok": True, "tab": tab})
+        return {"ok": True, "level": level}
 
-    # -- what this conversation spent ------------------------------------------------------------------------------
     def usage_stats(self, tab="default"):
-        """Tokens and money for one conversation tab, plus the account's remaining balance."""
         tab = tab or "default"
-        sid = self.sessions.get(tab) or self._stored_sid(tab)
-        out = {"kind": "usage_stats", "tab": tab, "tokens": 0, "input": 0, "output": 0, "cacheRead": 0,
-               "cacheWrite": 0, "cost": 0.0, "currency": "CNY", "peak": False, "calls": 0,
-               "session": bool(sid), "at": time.time(), "balance": account_balance()}
-        path = _session_log(sid)
-        if path:
-            try:
-                buckets = _read_usage(path)
-                for b in buckets:
-                    out["input"] += b.get("inputTokens", 0)
-                    out["output"] += b.get("outputTokens", 0)
-                    out["cacheRead"] += b.get("cacheReadTokens", 0)
-                    out["cacheWrite"] += b.get("cacheWriteTokens", 0)
-                    out["tokens"] += b.get("totalTokens", 0)
-                    out["calls"] += b.get("calls", 0)
-                    out["peak"] = out["peak"] or bool(b.get("peak"))
-                out["cost"] = _cost_of(buckets)
-                out["currency"] = "CNY"
-            except Exception as e:
-                out["error"] = str(e)[:200]
-        return out
+        base, _key, model = config.llm()
+        s = self.stats.get(tab, {"input": 0, "output": 0, "calls": 0})
+        return {"kind": "usage_stats", "tab": tab, "tokens": s["input"] + s["output"],
+                "input": s["input"], "output": s["output"], "cacheRead": 0, "cacheWrite": 0,
+                "cost": 0.0, "currency": "CNY", "peak": False, "calls": s["calls"],
+                "session": tab in self.hist, "at": time.time(), "balance": None,
+                "model": model or self.model, "local": True}
 
     def request_usage(self, tab="default", force=False):
-        """Recompute one tab's usage off the reader thread and send it to the HUD (throttled)."""
+        _emit({"type": "brain", **self.usage_stats(tab)})
+
+    # -- prompt ----------------------------------------------------------------------------------------------
+    def prompt(self, text, images=(), done=None, tab="default", learning=False):
         tab = tab or "default"
-        now = time.time()
-        with self.usage_lock:
-            if not force and now - self.usage_at.get(tab, 0) < USAGE_TTL:
-                return
-            self.usage_at[tab] = now
+        ev = threading.Event()
+        self.cancel_flags[tab] = ev
+        self.busy_tabs.add(tab)
+        self.busy = True
+        self.asked[tab] = text
 
         def work():
+            stop = "end_turn"
+            answer_parts = []
             try:
-                stats = self.usage_stats(tab)
-                if UI:
-                    UI({"type": "brain", **stats})
-            except Exception as e:
-                print(f"brain: usage failed: {e}", flush=True)
-        threading.Thread(target=work, daemon=True).start()
+                self._emit_status(tab, "working")
+                base, key, model = config.llm()
+                if not base:
+                    raise RuntimeError("本地大模型未接入：请在右上角菜单「大脑 模型」中配置")
+                self.model = model or "本地模型"
+                _emit({"type": "brain", "kind": "model", "model": self.model, "base_url": base, "tab": tab})
+                level = self.effort_for(tab)
+                schemas, run, hints, force_tool = tools.collect(text)
+                if learning:
+                    ls, lr = _learning_tools()
+                    schemas = list(schemas) + ls
+                    run = dict(run); run.update(lr)
+                now = datetime.now().strftime("%A %Y-%m-%d %H:%M")
+                system = (
+                    f"你是 铁蛋系统.（铁蛋系统），{config.user_name()} 的私人助理，运行在用户本机的深度工作窗口里。"
+                    f"用中文回答，清晰、直接、有条理；写代码、文档或做多步分析时认真完成，不要敷衍。"
+                    f"当前时间：{now}。你的模型是 {model}。" + hints + (LEARNING_GUIDE if learning else "")
+                )
+                msgs = self.hist.setdefault(tab, [{"role": "system", "content": system}])
+                msgs[0]["content"] = system
+                content = text
+                if images and _vision(model):
+                    content = [{"type": "text", "text": text}] + [
+                        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}
+                        for b64, mime in images if b64
+                    ]
+                msgs.append({"role": "user", "content": content})
+                self._trim(msgs)
 
-    def prompt(self, text, images=(), done=None, tab="default"):
-        """Send one message to one conversation tab; returns at once. done(stop, text) runs when it ends."""
-        tab = tab or "default"
-        def work():
-            try:
-                self.busy_tabs.add(tab)
-                self.asked[tab] = text
-                self.texts[tab] = []
-                self.busy = True
-                if UI:
-                    UI({"type": "brain", "kind": "status", "state": "working", "effort": self.effort_for(tab), "tab": tab})
-                blocks = [{"type": "text", "text": text}] + [{"type": "image", "data": b64, "mimeType": mime} for b64, mime in images]
-                for attempt in (1, 2):           # a failed turn restarts the brain once and tries again
-                    try:
-                        sid = self.open_session(tab=tab)
-                        r = self.call("session/prompt", {"sessionId": sid, "prompt": blocks}, timeout=60 * 60)
+                body = {"model": model, "temperature": TEMPERATURE[level], "max_tokens": BUDGET[level]}
+                if schemas:
+                    body["tools"] = schemas
+                    if force_tool:
+                        body["tool_choice"] = {"type": "function", "function": {"name": force_tool}}
+
+                for turn in range(5):
+                    if ev.is_set():
+                        stop = "cancelled"
                         break
-                    except RuntimeError as e:
-                        if attempt == 2 or "Internal error" not in str(e) or self.texts.get(tab):
-                            raise
-                        print(f"brain: turn failed, restarting once: {e}", flush=True)
-                        self.restart()
-                stop = r.get("stopReason", "end_turn")
+                    req_body = dict(body, messages=msgs)
+                    tid = f"m{int(time.time() * 1000)}-{turn}"
+                    calls = {}
+
+                    def on_delta(d, _tid=tid, _calls=calls):
+                        if d.get("content"):
+                            part = d["content"]
+                            answer_parts.append(part)
+                            _emit({"type": "brain", "kind": "say", "text": part, "id": _tid, "tab": tab})
+                        if d.get("reasoning_content"):
+                            _emit({"type": "brain", "kind": "think", "text": d["reasoning_content"], "id": _tid, "tab": tab})
+                        for tc in d.get("tool_calls") or []:
+                            i = tc.get("index", 0)
+                            c = _calls.setdefault(i, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+                            if tc.get("id"):
+                                c["id"] = tc["id"]
+                            fn = tc.get("function") or {}
+                            if fn.get("name"):
+                                c["function"]["name"] += fn["name"]
+                            if fn.get("arguments"):
+                                c["function"]["arguments"] += fn["arguments"]
+
+                    try:
+                        usage = _stream(base, key, req_body, on_delta, canceled=ev)
+                    except urllib.error.HTTPError as e:
+                        detail = e.read().decode("utf-8", "replace")[:300]
+                        if e.code == 400 and len(msgs) > 4 and force_tool is None:
+                            # Context overflow: drop older turns and retry once with the same user message.
+                            self._trim(msgs, keep=4)
+                            answer_parts.clear()
+                            continue
+                        raise RuntimeError(f"本地模型 HTTP {e.code}: {detail or e.reason}")
+                    if usage:
+                        s = self.stats.setdefault(tab, {"input": 0, "output": 0, "calls": 0})
+                        s["input"] += usage.get("prompt_tokens") or 0
+                        s["output"] += usage.get("completion_tokens") or 0
+                        s["calls"] += 1
+                        _emit({"type": "brain", "kind": "usage", "used": s["input"] + s["output"],
+                                    "size": 32768, "tab": tab})
+                    ordered = [calls[i] for i in sorted(calls) if calls[i]["function"]["name"]]
+                    if not ordered:
+                        break
+                    msgs.append({"role": "assistant", "content": "", "tool_calls": ordered})
+                    for c in ordered:
+                        name = c["function"]["name"]
+                        cid = c.get("id") or f"call{int(time.time()*1000)}"
+                        try:
+                            args = json.loads(c["function"].get("arguments") or "{}")
+                        except Exception as e:
+                            args, result = {}, {"ok": False, "error": f"参数解析失败: {e}"}
+                        else:
+                            fn = run.get(name)
+                            result = fn(**args) if fn else {"ok": False, "error": f"未知工具: {name}"}
+                        _emit({"type": "brain", "kind": "tool", "id": cid, "title": name,
+                                    "status": "completed" if result.get("ok") else "failed",
+                                    "input": json.dumps(args, ensure_ascii=False)[:600],
+                                    "output": json.dumps(result, ensure_ascii=False)[:800], "tab": tab})
+                        msgs.append({"role": "tool", "tool_call_id": cid,
+                                     "content": json.dumps(result, ensure_ascii=False)})
+                    self._trim(msgs)
+                else:
+                    stop = "max_tools"
+                if ev.is_set():
+                    stop = "cancelled"
+                if not answer_parts and stop == "end_turn":
+                    _emit({"type": "brain", "kind": "say", "text": "（模型没有返回内容）", "id": "empty", "tab": tab})
+                msgs.append({"role": "assistant", "content": "".join(answer_parts) or ""})
+                self._trim(msgs)
             except Exception as e:
                 stop = "error"
                 self.error = str(e)
-                if UI:
-                    UI({"type": "brain", "kind": "error", "text": str(e)[:500], "tab": tab})
-            self.busy_tabs.discard(tab)
-            self.busy = bool(self.busy_tabs)
-            answer = "".join(self.texts.get(tab, [])).strip()
-            if UI:
-                UI({"type": "brain", "kind": "status", "state": "idle", "stop": stop, "effort": self.effort_for(tab), "tab": tab})
-            self.request_usage(tab, force=True)
-            try:
-                from ... import memory
-                memory.log_work("brain", {"prompt": text[:500]}, {"stop": stop, "answer": answer[:1500]})
-            except Exception:
-                pass
-            if done:
-                done(stop, answer)
+                _emit({"type": "brain", "kind": "error", "text": self.error[:500], "tab": tab})
+            finally:
+                self.busy_tabs.discard(tab)
+                self.busy = bool(self.busy_tabs)
+                self.cancel_flags.pop(tab, None)
+                self._emit_status(tab, "idle", stop)
+                self.request_usage(tab, force=True)
+                try:
+                    from ... import memory
+                    memory.log_work("brain", {"prompt": text[:500]}, {"stop": stop, "answer": "".join(answer_parts)[:1500]})
+                except Exception:
+                    pass
+                if done:
+                    done(stop, "".join(answer_parts))
         threading.Thread(target=work, daemon=True).start()
 
-    def restart(self):
-        """Stop the Harness process; the next prompt starts a fresh one with the current profile."""
-        try:
-            if self.proc and self.proc.poll() is None:
-                self.proc.terminate()
-                self.proc.wait(timeout=5)
-        except Exception:
-            try:
-                self.proc.kill()
-            except Exception:
-                pass
-        self.proc, self.session, self.caps = None, None, {}
-        self.sessions.clear(); self.session_to_tab.clear(); self.texts.clear()
-        self.busy_tabs.clear(); self.perm_tab.clear()
-        for q in list(self.pending.values()):
-            q.put({"error": {"message": "brain restarted"}})
-        self.pending.clear()
+    def _emit_status(self, tab, state, stop=None):
+        m = {"type": "brain", "kind": "status", "state": state, "effort": self.effort_for(tab), "tab": tab}
+        if stop:
+            m["stop"] = stop
+        _emit(m)
+
+    @staticmethod
+    def _trim(msgs, keep=KEEP):
+        if len(msgs) > keep + 1:
+            del msgs[1:len(msgs) - keep]
 
     def cancel(self, tab=None):
-        sid = self.sessions.get(tab or "default")
-        if sid and self.proc and self.proc.poll() is None:
-            self._send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}})
-
-    def new_conversation(self, tab="default"):
-        tab = tab or "default"
-        old = self.sessions.pop(tab, None)
-        if old:
-            self.session_to_tab.pop(old, None)
-            if self.proc and self.proc.poll() is None:
-                try:
-                    self._send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": old}})
-                except Exception:
-                    pass
-        self.texts.pop(tab, None)
-        self.session = None
-        return self.open_session(fresh=True, tab=tab)
-
-    def close_session(self, tab="default"):
-        tab = tab or "default"
-        sid = self.sessions.pop(tab, None)
-        if sid:
-            self.session_to_tab.pop(sid, None)
-            if self.proc and self.proc.poll() is None:
-                try:
-                    self._send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}})
-                except Exception:
-                    pass
-        self.texts.pop(tab, None)
-        self.busy_tabs.discard(tab)
-        if self.session == sid:
-            self.session = next(iter(self.sessions.values()), None)
-        if not self.sessions:
-            self.session = None
-        self._save_sessions("default")
-        return {"ok": True, "closed": tab}
-
-    # -- what comes back ------------------------------------------------------------------------------------------
-    def _update(self, p):
-        u = p.get("update", {})
-        kind = u.get("sessionUpdate")
-        sid = p.get("sessionId") or u.get("sessionId") or self.session
-        tab = self.session_to_tab.get(sid, "default")
-        if self.on_update:
-            self.on_update(u)
-        out = None
-        if kind in ("agent_message_chunk", "agent_thought_chunk"):
-            c = u.get("content", {})
-            t = c.get("text", "") if isinstance(c, dict) else ""
-            if kind == "agent_message_chunk":
-                self.texts.setdefault(tab, []).append(t)
-            out = {"kind": "say" if kind == "agent_message_chunk" else "think", "text": t, "id": u.get("messageId")}
-        elif kind == "tool_call":
-            out = {"kind": "tool", "id": u.get("toolCallId"), "title": u.get("title"), "status": u.get("status"),
-                   "input": json.dumps(u.get("rawInput"), ensure_ascii=False)[:600]}
-        elif kind == "tool_call_update":
-            content = u.get("content") or []
-            text = " ".join(x.get("content", {}).get("text", "") for x in content if isinstance(x, dict) and isinstance(x.get("content"), dict))
-            out = {"kind": "tool", "id": u.get("toolCallId"), "status": u.get("status"), "output": text[:800]}
-        elif kind == "usage_update":
-            out = {"kind": "usage", "used": u.get("used"), "size": u.get("size"), "cost": u.get("cost")}
-        elif kind == "config_option_update":
-            for o in u.get("configOptions") or []:
-                if isinstance(o, dict) and o.get("id") == "reasoning_effort":
-                    level = str(o.get("currentValue") or "")
-                    if level in EFFORT_LEVELS:
-                        self.effort[tab] = level
-                        out = {"kind": "effort", "level": level, "ok": True}
-        if out and UI:
-            UI({"type": "brain", **out, "tab": tab})
-
-    def _permission(self, m):
-        rid, p = m["id"], m.get("params", {})
-        tool = (p.get("toolCall") or {}).get("toolCallId")
-        tab = self.session_to_tab.get(p.get("sessionId"), "default")
-        q = queue.Queue()
-        self.perms[str(rid)] = q
-        self.perm_tab[str(rid)] = tab
-        if UI:
-            UI({"type": "brain", "kind": "ask", "ask": str(rid), "tool": tool, "tab": tab})
-        def wait():
-            try:
-                allow = q.get(timeout=10 * 60)
-            except queue.Empty:
-                allow = False
-            self.perms.pop(str(rid), None)
-            outcome = {"outcome": "selected", "optionId": "allow-once" if allow else "reject-once"}
-            self._send({"jsonrpc": "2.0", "id": rid, "result": {"outcome": outcome}})
-            if UI:
-                UI({"type": "brain", "kind": "answered", "ask": str(rid), "allow": bool(allow)})
-        threading.Thread(target=wait, daemon=True).start()
+        ev = self.cancel_flags.get(tab or "default")
+        if ev:
+            ev.set()
 
     def answer(self, ask, allow):
-        q = self.perms.get(str(ask))
-        if q:
-            q.put(bool(allow))
+        """Kept for service.py compatibility; local tools run with user approval via 铁蛋系统's own tool layer."""
+        return {"ok": True}
+
+    def restart(self):
+        self.cancel_flags.clear()
+        self.busy_tabs.clear()
+        self.busy = False
 
 
 BRAIN = Brain()
 
 
-def self_check():
-    """Start the brain once and record what works: started, session, a reply, a call to Jarvis's own tools, images."""
-    report = {"version": VERSION, "at": time.strftime("%Y-%m-%d %H:%M:%S"), "steps": []}
-    def step(name, ok, **info):
-        report["steps"].append({"step": name, "ok": bool(ok), **info})
-        CHECK.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        return ok
-    try:
-        report["profile_written"] = ensure_profile()
-        t = time.time()
-        if not step("start", BRAIN.start(), seconds=round(time.time() - t, 1), caps=BRAIN.caps, error=BRAIN.error):
-            return report
-        t = time.time()
-        sid = BRAIN.open_session(fresh=True)
-        step("session", bool(sid), seconds=round(time.time() - t, 1))
-        seen = []
-        BRAIN.on_update = lambda u: seen.append(u.get("sessionUpdate") + ":" + str(u.get("title", "")))
-        done = threading.Event(); res = {}
-        t = time.time()
-        BRAIN.prompt("这是启动自检，不用做任何事。只回复两个字：在线", done=lambda s, a: (res.update(stop=s, text=a), done.set()))
-        done.wait(180)
-        step("reply", "在线" in res.get("text", ""), seconds=round(time.time() - t, 1), stop=res.get("stop"), text=res.get("text", "")[:200])
-        done.clear(); res.clear(); seen.clear(); t = time.time()
-        BRAIN.prompt("启动自检第二步：调用 jarvis_skills 工具，然后只回复已安装和试用中的能力各有几个。",
-                     done=lambda s, a: (res.update(stop=s, text=a), done.set()))
-        done.wait(240)
-        step("jarvis_tools", any("jarvis_skills" in x for x in seen), seconds=round(time.time() - t, 1),
-             text=res.get("text", "")[:300], updates=seen[:20])
-        step("image_input", bool(BRAIN.caps.get("promptCapabilities", {}).get("image")))
-    except Exception as e:
-        step("error", False, error=f"{type(e).__name__}: {e}"[:600])
-    finally:
-        BRAIN.on_update = None
-        BRAIN.session = None           # the check's conversation is not the workbench
+def check_once():
+    """One local connectivity check per version, written to ~/.jarvis/brain-check.json."""
+    if CHECK.exists():
         try:
-            SESSION_FILE.unlink()
+            if json.loads(CHECK.read_text(encoding="utf-8")).get("version") == "local-1":
+                return
         except Exception:
             pass
-    return report
-
-
-def check_once():
+    report = {"version": "local-1", "at": time.strftime("%Y-%m-%d %H:%M:%S"), "steps": []}
+    base, key, model = config.llm()
+    ok, err = False, ""
     try:
-        old = json.loads(CHECK.read_text())
-        if old.get("version") == VERSION and all(s.get("ok") for s in old.get("steps", [])):
-            return
-    except Exception:
-        pass
-    threading.Thread(target=self_check, daemon=True).start()
+        req = urllib.request.Request(base.rstrip("/") + "/models",
+                                     headers={"Authorization": "Bearer " + key} if key else {})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            ok = r.status == 200
+    except Exception as e:
+        err = f"{type(e).__name__}: {e}"[:300]
+    report["steps"].append({"step": "local_llm", "ok": ok, "model": model, "base_url": base, "error": err})
+    CHECK.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def open_window(task="", **_):
-    """Voice layer: open the brain window with the task filled in. The user reads it and starts it themselves."""
-    if UI:
-        UI({"type": "brain", "kind": "open", "task": (task or "").strip()})
-    return {"ok": True, "note": "The brain window is open on the right with the task filled in; it starts when the user "
-                                "presses send. Tell the user that in one short sentence. Do not claim the work is done."}
+    """Voice layer: open the brain window with the task filled in."""
+    _emit({"type": "brain", "kind": "open", "task": (task or "").strip()})
+    return {"ok": True, "note": "大脑窗口已打开并填好任务；请让用户点发送。不要说任务已经完成。"}
 
 
 def voice_tool():
@@ -715,4 +462,4 @@ def voice_tool():
 
 
 def available():
-    return _dsh() is not None
+    return BRAIN.available()

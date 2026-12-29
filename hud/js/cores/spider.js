@@ -1,8 +1,8 @@
 'use strict';
 /* <<core:spider */
-/* 作战室 · Jarvis core (Claude, 2026-10-29). Rewritten for the Jarvis scene after studying the SPIDER WAR ROOM theme (a
+/* 作战室 · 铁蛋系统 core (Claude, 2026-10-29). Rewritten for the 铁蛋系统 scene after studying the SPIDER WAR ROOM theme (a
    command room where a chief dispatches agents to their desks). A pixel office does not fit the 3D scene, so its spirit
-   becomes a holographic war table: Jarvis's headquarters in the middle of a contoured terrain, and the thirteen abilities as
+   becomes a holographic war table: 铁蛋系统's headquarters in the middle of a contoured terrain, and the thirteen abilities as
    posts around it, each with its own pin and name.
    idle = a slow radar sweep, the terrain breathes; listening = sonar rings leave HQ with the mic level and the hearing post
    lights; thinking = the sweep speeds up and HQ plots a line to each post in turn; an ability put to use = a dispatch arc
@@ -88,7 +88,7 @@ SKCORES.spider = function () {
   const DIAT = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'); x.strokeStyle = '#fff'; x.lineWidth = 4;
     x.beginPath(); x.moveTo(32, 6); x.lineTo(58, 32); x.lineTo(32, 58); x.lineTo(6, 32); x.closePath(); x.stroke(); x.fillStyle = 'rgba(255,255,255,.35)'; x.fill(); return new THREE.CanvasTexture(x.canvas); })();
   texs.push(GLOWT, DIAT);
-  const hqTex = skLabelTex('贾维斯', 'J.A.R.V.I.S HQ'); texs.push(hqTex);
+  const hqTex = skLabelTex('铁蛋系统', '铁蛋系统 HQ'); texs.push(hqTex);
   const hqGlow = spr(GLOWT, 904, mix3(PRI, WHITE, 0.5)), hqLab = spr(hqTex, 906, WHITE); hqLab.position.set(0, 0.36, 0); hqLab.scale.set(0.34, 0.13, 1);
   const hqTower = lineSet((add) => { for (let i = 0; i < 6; i++) { const a = i / 6 * TAU, b = a + TAU / 6; add(Math.cos(a) * 0.05, 0, Math.sin(a) * 0.05, Math.cos(a) * 0.012, 0.3, Math.sin(a) * 0.012, 0.5);
     add(Math.cos(a) * 0.05, 0, Math.sin(a) * 0.05, Math.cos(b) * 0.05, 0, Math.sin(b) * 0.05, 0.4); [0.1, 0.2].forEach(y => { const r = lerp(0.05, 0.012, y / 0.3); add(Math.cos(a) * r, y, Math.sin(a) * r, Math.cos(b) * r, y, Math.sin(b) * r, 0.3); }); } }, 903);
@@ -110,7 +110,7 @@ SKCORES.spider = function () {
   const flights = [];
   const dispatch = (i, lift, dur, plot) => { if (flights.length >= NAR) flights.shift(); flights.push({ i, t: 0, dur, lift, plot, col: mix3(AC[i], WHITE, 0.3) }); };
 
-  /* ---- what Jarvis is doing ---- */
+  /* ---- what 铁蛋系统 is doing ---- */
   const ma = FU.uMa.value, mf = FU.uMf.value, son = FU.uSonar.value, ev = new Float32Array(NA);
   let mic = 0, sonAcc = 0, wave = -1, lastWave = 0, scan = 0, scanT = 0;
   const fire = (i) => { ev[i] = 1; mf[i] = -1; dispatch(i, 0.35, 0.8, false); };

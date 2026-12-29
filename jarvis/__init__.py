@@ -1,4 +1,4 @@
-"""Jarvis: a local-first voice assistant. Run with  python -m jarvis  (see service.py)."""
+"""铁蛋系统: a local-first voice assistant. Run with  python -m jarvis  (see service.py)."""
 import sys
 
 __version__ = "2.0.4"

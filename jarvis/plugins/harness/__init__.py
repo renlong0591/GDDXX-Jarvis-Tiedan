@@ -1,6 +1,6 @@
 """Hands bigger jobs (writing documents, building programs, working with files) to DeepSeek Harness, if it is installed.
 
-Jarvis runs the Harness one-shot mode, `dsh --profile headless "<task>"`, in the background inside the workspace
+铁蛋系统 runs the Harness one-shot mode, `dsh --profile headless "<task>"`, in the background inside the workspace
 folder (Desktop/Jarvis 作品 by default), so whatever it makes lands there. Headless mode ignores the keys saved in the
 Harness app, so the DeepSeek key from ~/.jarvis/config.json is passed in the environment (never written
 anywhere). Steps that would need someone to click "allow" are refused by Harness itself in this mode.
@@ -27,7 +27,7 @@ LIMIT = 40 * 60              # seconds before a job is stopped
 NOTIFY = None                # set by the service: NOTIFY(task, ok, answer) once a job ends
 JOBS = {}                    # id -> {"task", "state", "started", "answer"}
 
-BRIEF = ("You were asked by voice through Jarvis, the user's assistant, so nobody is watching this run. "
+BRIEF = ("You were asked by voice through 铁蛋系统, the user's assistant, so nobody is watching this run. "
          "The current directory is the user's 'Jarvis 作品' folder on the Desktop: save every file you create there (a new folder for a "
          "multi-file project) and do not touch files outside it, with clear names in the user's language. Do not delete or overwrite existing files. "
          "When you finish, reply with two or three sentences: what you made and the exact file names.\n\nTask: ")

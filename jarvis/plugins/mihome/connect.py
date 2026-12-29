@@ -1,8 +1,8 @@
-"""Connect Jarvis to Mi Home (米家) once:  python -m jarvis.plugins.mihome.connect [cn|de|us|ru|tw|sg|in|i2]
+"""Connect 铁蛋系统 to Mi Home (米家) once:  python -m jarvis.plugins.mihome.connect [cn|de|us|ru|tw|sg|in|i2]
 
 1. Shows a QR code; scan it with the Mi Home app (no password is typed anywhere).
 2. Saves each device's local key to ~/.jarvis/mihome.json on this computer only, readable by this user only,
-   so Jarvis can switch devices directly over the home Wi-Fi from then on.
+   so 铁蛋系统 can switch devices directly over the home Wi-Fi from then on.
 
 Login uses Piotr Machowski's Xiaomi-cloud-tokens-extractor (MIT, token_extractor.py beside this file)."""
 import json
@@ -61,7 +61,7 @@ def main():
     print(f"\n找到 {len(devs)} 台米家设备（密钥只保存在这台电脑：{SAVE}）/ {len(devs)} devices found:")
     for d in devs:
         print(f"  - {d['name']}  {d['model']}  IP {d['localip'] or '-'}  {'在线 online' if d.get('isOnline') else '离线 offline'}")
-    print("\n完成。对贾维斯说「打开台灯」之类的话就可以控制了。门锁、灶具、水壶、路由器出于安全不会被语音控制。\n"
+    print("\n完成。对铁蛋系统说「打开台灯」之类的话就可以控制了。门锁、灶具、水壶、路由器出于安全不会被语音控制。\n"
           "Done. Locks, cookers, kettles and routers are never switched by voice, for safety.")
 
 

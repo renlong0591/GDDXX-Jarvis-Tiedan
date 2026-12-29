@@ -197,10 +197,10 @@ def models():
             if e.get("optional"):
                 log(f"  跳过可选模型 {e['path']}（之后再打开 Jarvis 会再试）")
                 continue
-            raise RuntimeError(f"模型下载失败：{e['path']}。请检查网络后重新打开 Jarvis。")
+            raise RuntimeError(f"模型下载失败：{e['path']}。请检查网络后重新打开铁蛋系统。")
     if "en" in groups and not any(_good(M / e["path"], e) for e in todo if e["path"].endswith((".onnx",)) and
                                   e["path"].startswith(("jarvis/", "alan/"))):
-        raise RuntimeError("贾维斯的声音模型没有下载下来（jarvis-high 和备用的 alan 都失败了）。请检查网络后重新打开 Jarvis。")
+        raise RuntimeError("铁蛋系统的声音模型没有下载下来（jarvis-high 和备用的 alan 都失败了）。请检查网络后重新打开铁蛋系统。")
     for d in man.get("dirs", []):
         if d.get("group") in groups and not (M / d["dir"]).exists():
             log(f"下载模型文件夹 {d['dir']}")
@@ -212,7 +212,7 @@ def models():
 
 
 # ---- page ------------------------------------------------------------------------------------------------
-PAGE = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Jarvis 安装</title>
+PAGE = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>铁蛋系统 安装</title>
 <meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#02050a;color:#dcefF7;
 font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
@@ -228,8 +228,8 @@ async function tick(){try{const s=await (await fetch('/status',{cache:'no-store'
 document.getElementById('steps').innerHTML=s.steps.map((t,i)=>`<li class="${i<s.step||s.ok?'done':i===s.step?'now':''}">${t}</li>`).join('');
 const pct=s.total_bytes?Math.min(100,s.done_bytes/s.total_bytes*100):(s.ok?100:0);
 document.getElementById('bar').style.width=pct+'%';
-document.getElementById('detail').textContent=s.ok?'安装完成，Jarvis 正在打开。这个页面可以关掉了。':s.detail+(s.total_bytes?`  ${(s.done_bytes/1048576).toFixed(0)} / ${(s.total_bytes/1048576).toFixed(0)} MB`:'');
-if(s.ok===false){document.getElementById('err').textContent='安装没有完成：'+s.error+'\\n日志：'+s.log+'\\n关掉这个页面，重新打开 Jarvis 会从断点继续。';return}
+document.getElementById('detail').textContent=s.ok?'安装完成，铁蛋系统 正在打开。这个页面可以关掉了。':s.detail+(s.total_bytes?`  ${(s.done_bytes/1048576).toFixed(0)} / ${(s.total_bytes/1048576).toFixed(0)} MB`:'');
+if(s.ok===false){document.getElementById('err').textContent='安装没有完成：'+s.error+'\\n日志：'+s.log+'\\n关掉这个页面，重新打开铁蛋系统 会从断点继续。';return}
 if(!s.ok)setTimeout(tick,700)}catch(e){setTimeout(tick,1500)}}tick();</script></body></html>"""
 
 

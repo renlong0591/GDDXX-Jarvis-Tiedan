@@ -1,10 +1,10 @@
-"""Jarvis's long-term memory: plain files in ~/.jarvis/memory, kept on this computer only.
+"""铁蛋系统's long-term memory: plain files in ~/.jarvis/memory, kept on this computer only.
 
-  conversations/2026-10-21.jsonl   every line said, by the user and by Jarvis (English, Chinese subtitle, when)
-  work/2026-10-21.jsonl            every tool Jarvis used: what was asked, what came back
-  notes.md                         facts the user asked Jarvis to keep (one per line, with the date)
+  conversations/2026-10-21.jsonl   every line said, by the user and by 铁蛋系统 (English, Chinese subtitle, when)
+  work/2026-10-21.jsonl            every tool 铁蛋系统 used: what was asked, what came back
+  notes.md                         facts the user asked 铁蛋系统 to keep (one per line, with the date)
 
-Nothing is ever thrown away by Jarvis itself; delete a day's file to forget that day."""
+Nothing is ever thrown away by 铁蛋系统 itself; delete a day's file to forget that day."""
 import json, os, re, threading, time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -127,7 +127,7 @@ def search(query="", date="", limit=14, **_):
     found = []
     for _, t, kind, r in best:
         if kind == "said":
-            found.append({"when": _when(t), "who": "user" if r["who"] == "you" else "Jarvis", "said": r["en"][:400]})
+            found.append({"when": _when(t), "who": "user" if r["who"] == "you" else "铁蛋系统", "said": r["en"][:400]})
         else:
             found.append({"when": _when(t), "tool": r["tool"], "args": r.get("args"), "result": json.dumps(r.get("result"), ensure_ascii=False)[:400]})
     return {"ok": True, "found": found, "total_matches": len(hits)}
@@ -152,7 +152,7 @@ def remember(fact="", **_):
         new = not NOTES.exists()
         with open(NOTES, "a", encoding="utf-8") as f:
             if new:
-                f.write("# Things Jarvis keeps for you\n\n")
+                f.write("# Things 铁蛋系统 keeps for you\n\n")
             f.write(f"- [{_day()}] {fact}\n")
     return {"ok": True, "kept": fact}
 
@@ -193,20 +193,20 @@ def tools():
     return [
         {"type": "function", "function": {
             "name": "search_memory",
-            "description": "Search Jarvis's long-term memory: everything the user and Jarvis said in earlier conversations, and "
-                           "every job Jarvis did (holograms shown, schedule changes, routes, DeepSeek Harness tasks, device "
+            "description": "Search 铁蛋系统's long-term memory: everything the user and 铁蛋系统 said in earlier conversations, and "
+                           "every job 铁蛋系统 did (holograms shown, schedule changes, routes, DeepSeek Harness tasks, device "
                            "switches). Use it whenever the user refers to the past.",
             "parameters": {"type": "object", "properties": {
                 "query": {"type": "string", "description": "a few key words in English or Chinese, e.g. '猛禽 发动机' or 'weekly report'"},
                 "date": {"type": "string", "description": "optional: YYYY-MM-DD, 'today', 'yesterday', '昨天', '前天'"}}}}},
         {"type": "function", "function": {
             "name": "remember_fact",
-            "description": "Keep one lasting fact about the user or their work in Jarvis's notes, e.g. their preferences, people, "
+            "description": "Keep one lasting fact about the user or their work in 铁蛋系统's notes, e.g. their preferences, people, "
                            "projects, or something they say to remember.",
             "parameters": {"type": "object", "properties": {"fact": {"type": "string", "description": "the fact, one short sentence, in the user's language"}}, "required": ["fact"]}}},
         {"type": "function", "function": {
             "name": "forget_fact",
-            "description": "Remove a kept fact from Jarvis's notes when the user asks to forget it.",
+            "description": "Remove a kept fact from 铁蛋系统's notes when the user asks to forget it.",
             "parameters": {"type": "object", "properties": {"fact": {"type": "string"}}, "required": ["fact"]}}},
     ]
 

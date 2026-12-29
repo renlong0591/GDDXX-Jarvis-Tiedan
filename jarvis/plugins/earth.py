@@ -14,7 +14,7 @@ The show lives in the HUD (hud/demos/earthwatch.js); this module fetches on this
 Numbers are the feeds' own; a feed that fails says so. Coverage limits are stated on screen (e.g. ADS-B has no ground
 stations over oceans and few in mainland China). Last good data is cached in ~/.jarvis/earth.
 All feeds are public and need no key; set {"earth": {"home": {"lat": .., "lon": .., "name": ..}}} in config.json to fix "home"."""
-import calendar, json, math, os, re, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, calendar, json, math, os, re, struct, threading, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 UI = None
@@ -647,7 +647,17 @@ def f_stations():
         if s_:
             st.append({"k": key, "name": cn, "el": s_["el"], "passes": [p for p in nxt if p["cat"] == str(norad)]})
     tonight = [p for p in nxt if p["start"] < (now + 16 * 3600) * 1000]
-    return {"count": len(els) // 8, "els": els, "kinds": kinds, "up": up, "up_k": up_k, "up_starlink": up_k.get("starlink", 0),
+    # ~17k satellites x 8 numbers as decimal JSON is ~1.3 MB and busts the 1 MB WebSocket frame limit
+    # (websockets 1009 message too big). Pack them as little-endian float32 in base64; the epoch is stored
+    # relative to ep0 so float32 still keeps sub-second precision. The HUD decodes it in setSats().
+    ep0 = int(now)
+    flat = []
+    for i in range(0, len(els), 8):
+        row = els[i:i + 8]
+        flat.extend((row[0], row[1], row[2], row[3], row[4], row[5], row[6] - ep0, row[7]))
+    packed = base64.b64encode(struct.pack("<%df" % len(flat), *flat)).decode("ascii")
+    return {"count": len(els) // 8, "els": packed, "els_fmt": "f32", "ep0": ep0,
+            "kinds": kinds, "up": up, "up_k": up_k, "up_starlink": up_k.get("starlink", 0),
             "s": st, "next": nxt[:40], "tonight": len(tonight), "named": len(named),
             "home": {k: h[k] for k in ("lat", "lon", "name")}, "src": "CelesTrak",
             "note": "CelesTrak 公开轨道根数推算的位置，误差几公里到几十公里。肉眼可见＝天黑、卫星被太阳照亮、仰角高于 20°（空间站 10°），能不能看到还要看云和光污染"}
@@ -855,9 +865,9 @@ def f_news():
                             p["tone"] += float(r[34])
                         except ValueError:
                             pass
-                        if len(p["titles"]) < 4:
+                        if len(p["titles"]) < 6:
                             t = _slug_title(url) if tag == "英文" else urllib.parse.urlparse(url).netloc.replace("www.", "")
-                            if t and all(t != x["t"] for x in p["titles"]):
+                            if t and all(url != x.get("u") for x in p["titles"]):
                                 p["titles"].append({"t": t, "u": url})
             if got:
                 srcs.append(tag)
@@ -1084,7 +1094,7 @@ def selftest():
     assert card_of("show me the planet") is None and card_of("today") is None and card_of("头顶的卫星") == "stations" and card_of("星链") == "stations"
     assert flight_in("MU5101飞到哪了") == "MU5101" and flight_in("where is flight ca 981 now") == "CA981" and flight_in("东航5101") == "MU5101"
     assert flight_in("CES5101 在哪") == "CES5101" and to_icao("MU5101") == "CES5101" and to_icao("CES5101") == "CES5101"
-    assert _wants("贾维斯，我想看看地球上正在发生什么") and _wants("Jarvis, what's happening on Earth right now?")
+    assert _wants("铁蛋系统，我想看看地球上正在发生什么") and _wants("铁蛋系统, what's happening on Earth right now?")
     assert _wants("MU5101现在飞到哪了") and not _wants("what's the weather")
     ON["at"] = time.time()
     assert _wants("打开第二张") and _wants("open the quake card") and _wants("close it")

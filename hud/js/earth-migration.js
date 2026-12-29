@@ -1,6 +1,6 @@
 /* 流浪地球计划 (github.com/oxomkbk/earth-migration, MIT; a fan work of 《流浪地球》, so it is an optional download, not part
-   of Jarvis). The menu entry opens a full-screen player; the first time it offers the download (the voice service fetches
-   the author's files, checks every one against a sha256 list and serves them on 127.0.0.1). Jarvis's own scene stops
+   of 铁蛋系统). The menu entry opens a full-screen player; the first time it offers the download (the voice service fetches
+   the author's files, checks every one against a sha256 list and serves them on 127.0.0.1). 铁蛋系统's own scene stops
    rendering while the film is up: two WebGL scenes at once stutter. Voice: 「打开流浪地球」「第二部」「关闭流浪地球」. */
 (() => {
   const css = document.createElement('style');
@@ -29,11 +29,11 @@
   document.head.appendChild(css);
   const box = document.createElement('div');
   box.id = 'emBox'; box.hidden = true;
-  box.innerHTML = `<div id="emBar"><button type="button" data-p="1">第一部 · 地球发动机</button><button type="button" data-p="2">第二部 · 飞出银河</button><button type="button" class="em-x">返回贾维斯 ✕</button></div>
+  box.innerHTML = `<div id="emBar"><button type="button" data-p="1">第一部 · 地球发动机</button><button type="button" data-p="2">第二部 · 飞出银河</button><button type="button" class="em-x">返回铁蛋系统 ✕</button></div>
     <iframe title="流浪地球计划" allow="autoplay; fullscreen"></iframe>
     <div id="emGet" hidden><div class="eg"><h2>流浪地球计划<small>THE EARTH MIGRATION PROJECT</small></h2>
       <p>两部 WebGL 影片：第一部是行星发动机点火、地球启程离开太阳系；第二部从发动机一路拉远到整个银河系。</p>
-      <p class="note">这是 oxomkbk 制作的《流浪地球》同人作品（MIT 许可，<span class="em-src"></span>），不随贾维斯附带。点下载后从作者的 GitHub 仓库（或它的公共 CDN 镜像）下载，每个文件都会核对校验码。</p>
+      <p class="note">这是 oxomkbk 制作的《流浪地球》同人作品（MIT 许可，<span class="em-src"></span>），不随铁蛋系统附带。点下载后从作者的 GitHub 仓库（或它的公共 CDN 镜像）下载，每个文件都会核对校验码。</p>
       <button type="button" class="em-dl">下载（约 <span class="em-mb">36</span> MB）</button>
       <div class="bar"><i></i></div><div class="msg"></div></div></div>`;
   document.body.appendChild(box);
@@ -67,15 +67,26 @@
   window.emMsg = m => {
     if (m.size_mb) box.querySelector('.em-mb').textContent = m.size_mb;
     if (m.url) base = m.url;
-    if (m.error) { dl.disabled = false; dl.textContent = '重试下载'; note.textContent = '下载没成功：' + m.error; }
-    else if (m.busy || (m.progress != null && m.progress < 1)) { dl.disabled = true; dl.textContent = '正在下载…'; }
-    if (m.progress != null) { bar.style.width = Math.round(m.progress * 100) + '%'; if (!m.error) note.textContent = Math.round(m.progress * 100) + '%'; }
+    // progress 0 alone means "not downloaded yet", not "downloading": only busy / real progress counts.
+    const pct = m.progress != null ? Math.max(0, Math.min(100, Math.round(m.progress * 100))) : null;
+    const downloading = m.busy === true || (m.busy !== false && pct != null && pct > 0 && pct < 100);
+    if (m.error) {
+      dl.disabled = false; dl.textContent = '重试下载';
+      note.textContent = '下载没成功：' + m.error;
+    } else if (downloading) {
+      dl.disabled = true; dl.textContent = '正在下载…';
+      bar.style.width = (pct || 0) + '%';
+      note.textContent = pct != null && pct > 0 ? pct + '%' : '正在连接下载源…';
+    } else if (!base) {
+      dl.disabled = false; dl.textContent = '下载（约 ' + (box.querySelector('.em-mb').textContent || '36') + ' MB）';
+      bar.style.width = '0%'; note.textContent = '';
+    }
     if (m.on === false) return close();
     if (m.on === true) return open(m.part);
     if (base && !box.hidden && !part) load(want);
   };
   dl.addEventListener('click', () => {
-    if (!window.liveSend || !liveSend({ type: 'em_install' })) { note.textContent = '还没连上贾维斯的语音服务，稍后再试。'; return; }
+    if (!window.liveSend || !liveSend({ type: 'em_install' })) { note.textContent = '还没连上铁蛋系统的语音服务，稍后再试。'; return; }
     dl.disabled = true; dl.textContent = '正在下载…'; note.textContent = '';
   });
   box.querySelector('#emBar').addEventListener('click', e => {

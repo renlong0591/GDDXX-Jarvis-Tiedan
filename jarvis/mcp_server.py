@@ -1,6 +1,6 @@
-"""Jarvis's tools for its brain, as a stdio MCP server (python3 <this file>; it imports only memory.py and skills.py).
+"""铁蛋系统's tools for its brain, as a stdio MCP server (python3 <this file>; it imports only memory.py and skills.py).
 
-The brain (DeepSeek Harness) starts this for every session. It gets read access to Jarvis's memory and learning list,
+The brain (DeepSeek Harness) starts this for every session. It gets read access to 铁蛋系统's memory and learning list,
 the list of abilities, and a test runner for the abilities it builds. It cannot install anything: only the user can."""
 import json, os, sys, traceback
 
@@ -8,13 +8,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from jarvis import memory, skills          # the package import is light: no speech models load
 
 TOOLS = [
-    {"name": "jarvis_memory_search", "description": "Search Jarvis's long-term memory: earlier conversations with the user and every job Jarvis did.",
+    {"name": "jarvis_memory_search", "description": "Search 铁蛋系统's long-term memory: earlier conversations with the user and every job 铁蛋系统 did.",
      "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "date": {"type": "string", "description": "YYYY-MM-DD, today, yesterday"}}}},
-    {"name": "jarvis_learning_list", "description": "Things Jarvis told the user it cannot do yet, with how often they were asked, and which the user approved for learning (state: new, approved, building, learned, rejected).",
+    {"name": "jarvis_learning_list", "description": "Things 铁蛋系统 told the user it cannot do yet, with how often they were asked, and which the user approved for learning (state: new, approved, building, learned, rejected).",
      "inputSchema": {"type": "object", "properties": {"state": {"type": "string"}}}},
     {"name": "jarvis_learning_update", "description": "Mark a learning-list item as being built ('building') and link it to the trial skill folder that will provide it.",
      "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}, "skill": {"type": "string"}}, "required": ["id", "skill"]}},
-    {"name": "jarvis_skills", "description": "Jarvis's abilities: those installed (usable by voice) and those in trial waiting for the user's approval.",
+    {"name": "jarvis_skills", "description": "铁蛋系统's abilities: those installed (usable by voice) and those in trial waiting for the user's approval.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "jarvis_skill_test", "description": "Run a trial skill's test.json against its tool.py and report each case. Use after every change; a skill can only be installed when this passes.",
      "inputSchema": {"type": "object", "properties": {"name": {"type": "string", "description": "the folder name in skills-trial"}}, "required": ["name"]}},

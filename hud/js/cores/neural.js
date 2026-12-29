@@ -1,7 +1,7 @@
 'use strict';
 /* <<core:neural */
-/* 星环 · Jarvis core (Claude, 2026-10-28). Rewritten for the Jarvis scene after studying the NEURAL theme. The centre
-   cluster is the brain; the thirteen clusters round it are Jarvis's real abilities (hearing, voice, memory, schedule,
+/* 星环 · 铁蛋系统 core (Claude, 2026-10-28). Rewritten for the 铁蛋系统 scene after studying the NEURAL theme. The centre
+   cluster is the brain; the thirteen clusters round it are 铁蛋系统's real abilities (hearing, voice, memory, schedule,
    weather, route, home, system, hologram, harness, gesture, voiceprint, look), named on the sector ring outside them.
    Signals run along synapse bundles in the direction the work actually flows:
    idle = slow breathing, system telemetry trickles into the brain; listening = the hearing cluster lights with the
@@ -294,7 +294,7 @@ SKCORES.neural = function () {
       float g=exp(-r*r*9.0)*(0.18+a*0.3)+exp(-r*3.5)*0.05*(0.5+a); gl_FragColor=vec4(mix(uPri,vec3(1.0),0.55)*g*uFade,1.0); }`));
   glow.renderOrder = 898; spinG.add(glow);
 
-  /* ---- what Jarvis is doing -> which ability fires ---- */
+  /* ---- what 铁蛋系统 is doing -> which ability fires ---- */
   const ev = new Float32Array(NM), fa = FU.uFa.value, af = FU.uAf.value;
   let micLvl = 0, lastHand = 0;
   const fire = (id, opts = {}) => { const k = typeof id === 'number' ? id : M[id]; if (k == null) return;

@@ -1,9 +1,9 @@
 'use strict';
 /* <<brain-window */
-/* ---- the brain window: Jarvis's deep-thinking workspace (DeepSeek Harness), on the right of the screen ----
-   Voice stays quick; this is where bigger jobs are typed, watched step by step, approved and installed. */
+/* ---- the brain window: 铁蛋系统's deep-thinking workspace, on the right of the screen ----
+   Backed by the user's local OpenAI-compatible LLM (LM Studio), the same model as the voice layer. */
 const BW = { open: false, busy: false, msgs: {}, tools: {}, asks: {}, el: null, tab: 'chat',
-             images: [], usage: null, rotatePending: false, draft: '',
+             images: [], usage: null, rotatePending: false, draft: '', model: '本地模型',
              tabs: new Map(), order: [], current: null, closed: new Set() };
 
 function bwCur() { return BW.tabs.get(BW.current) || null; }
@@ -74,21 +74,18 @@ function bwPaintUsage(t) {
   if (!BW.el) return;
   const bar = BW.el.querySelector('#bwUsage'); if (!bar) return;
   const s = t && t.stats;
-  const tok = bar.querySelector('[data-k="tok"]'), cost = bar.querySelector('[data-k="cost"]'), bal = bar.querySelector('[data-k="bal"]');
+  const tok = bar.querySelector('[data-k="tok"]'), cost = bar.querySelector('[data-k="cost"]');
   if (!s) {
-    if (tok) tok.textContent = '—'; if (cost) cost.textContent = '—'; if (bal) bal.textContent = '—';
-    bar.title = '本对话的 token、花费和账户余额；点击刷新';
+    if (tok) tok.textContent = '—'; if (cost) cost.textContent = '免费';
+    bar.title = '本对话的 token 用量；本地模型不产生费用，点击刷新';
     return;
   }
   if (tok) tok.textContent = bwShortTokens(s.tokens);
-  if (cost) cost.textContent = bwMoney(s.cost, s.currency);
-  const b = s.balance;
-  if (bal) bal.textContent = b && typeof b.total === 'number' ? bwMoney(b.total, b.currency || s.currency) : '—';
+  if (cost) cost.textContent = '本地免费';
   const exact = Number(s.tokens || 0).toLocaleString('en-US');
   const n = v => Number(v || 0).toLocaleString('en-US');
-  bar.title = `本对话 ${exact} tok\n输入 ${n(s.input)} · 缓存命中 ${n(s.cacheRead)} · 输出 ${n(s.output)}\n`
-    + `花费 ${bwMoney(s.cost, s.currency)}${s.peak ? '（含高峰时段）' : ''}\n`
-    + `账户余额 ${b && typeof b.total === 'number' ? bwMoney(b.total, b.currency || s.currency) : '未知'}`
+  bar.title = `本对话 ${exact} tok\n输入 ${n(s.input)} · 输出 ${n(s.output)}\n`
+    + `模型 ${s.model || BW.model} · 本地运行，无费用`
     + (s.error ? `\n用量读取失败：${s.error}` : '')
     + '\n点击刷新';
 }
@@ -98,7 +95,7 @@ function bwPaintEffort(t) {
   BW.el.querySelectorAll('#bwEffort button').forEach(b => {
     const on = b.dataset.effort === level;
     b.setAttribute('aria-pressed', String(on));
-    if (on) b.title = '模型档位：' + bwEffortName(level) + (level === 'low' ? '（快，省）' : level === 'max' ? '（最深，慢）' : '（默认）');
+    if (on) b.title = '回复长度：' + bwEffortName(level) + (level === 'low' ? '（简短，最快）' : level === 'max' ? '（详细，最长）' : '（默认）');
   });
 }
 function bwUpdateHeader() {
@@ -106,7 +103,7 @@ function bwUpdateHeader() {
   const state = t.busy ? 'working' : (t.state === 'off' ? 'off' : 'idle');
   BW.el.dataset.state = state;
   const sub = BW.el.querySelector('#bwSub');
-  if (sub) sub.textContent = 'DeepSeek V4.1 Flash · ' + bwEffortName(t.effort) + '档 · ' +
+  if (sub) sub.textContent = (BW.model || '本地模型') + ' · ' + bwEffortName(t.effort) + '档 · ' +
     (state === 'working' ? '工作中' : state === 'off' ? '已断开' : '待命') + (t.usage ? ` · 上下文 ${t.usage}` : '');
   bwPaintEffort(t);
   bwPaintUsage(t);
@@ -200,7 +197,7 @@ function bwCloseTab(id) {
 #brainWin .bw-usage .rf{margin-left:auto;color:var(--ink-3);font-size:12px;padding-left:8px}
 #brainWin .bw-usage.loading .rf{animation:bwSpin .8s linear infinite}
 @keyframes bwSpin{to{transform:rotate(360deg)}}
-#brainWin header button,#brainWin .tabs button{background:none;border:1px solid transparent;color:var(--ink-2);border-radius:6px;padding:3px 8px;cursor:pointer;font-size:12px}
+#brainWin header button,#brainWin .tabs button{background:none;border:1px solid transparent;color:var(--ink-2);border-radius:6px;padding:3px 8px;cursor:pointer;font-size:12px;white-space:nowrap}
 #brainWin header button:hover,#brainWin .tabs button:hover{border-color:var(--line-2);color:var(--ink)}
 #brainWin .tabs{display:flex;gap:4px;padding:6px 10px;border-bottom:1px solid var(--line)}
 #brainWin .tabs button[aria-selected="true"]{color:var(--cyan);border-color:var(--line-2)}
@@ -264,17 +261,20 @@ function bwCloseTab(id) {
 .bw-card p{margin:0;color:var(--ink-2);font-size:12px}.bw-card .acts{display:flex;gap:6px}
 .bw-card .acts button{font-size:11.5px;border-radius:6px;padding:3px 9px;cursor:pointer;border:1px solid var(--line-2);background:none;color:var(--ink-2)}
 .bw-card .acts button.go{color:var(--ink);background:rgba(var(--sk-pri),.12)}
+#bwAb .ab-want{display:flex;gap:6px;margin:0 0 10px}
+#bwAb .ab-want input{flex:1;min-width:0;background:rgba(var(--sk-bg),.55);border:1px solid var(--line-2);border-radius:7px;color:var(--ink);padding:6px 9px;font:12px var(--f-cn);outline:none}
+#bwAb .ab-want input:focus{border-color:rgb(var(--sk-pri))}
+#bwAb .ab-want button{flex:none;border:1px solid rgb(var(--sk-pri));border-radius:7px;background:rgba(var(--sk-pri),.14);color:rgb(var(--sk-hi));padding:6px 10px;font:12px var(--f-cn);cursor:pointer}
 .icon-btn#btnBrain[aria-pressed="true"]{color:var(--cyan)}`;
   document.head.appendChild(css);
   const w = document.createElement('section');
   w.id = 'brainWin'; w.setAttribute('aria-label', '大脑窗口'); w.dataset.state = 'off';
-  w.innerHTML = `<header><span class="dot"></span><b>BRAIN</b><span class="sub" id="bwSub">DeepSeek V4.1 Flash · 中档 · 未连接</span><span class="sp"></span>
-      <span class="bw-effort" id="bwEffort" role="group" aria-label="模型档位"><button type="button" data-effort="low" title="低档：快而省，适合简单活">低</button><button type="button" data-effort="high" title="中档：默认" aria-pressed="true">中</button><button type="button" data-effort="max" title="高档：最深，适合难活，慢一些">高</button></span>
-      <button type="button" id="bwNew" title="新开一个对话">新对话</button><button type="button" id="bwClose" aria-label="收起大脑窗口">×</button></header>
-    <div id="bwUsage" class="bw-usage" role="button" tabindex="0" aria-label="本对话用量与账户余额，点击刷新" title="本对话的 token、花费和账户余额">
+  w.innerHTML = `<header><span class="dot"></span><b>BRAIN</b><span class="sub" id="bwSub">本地模型 · 中档 · 未连接</span><span class="sp"></span>
+      <span class="bw-effort" id="bwEffort" role="group" aria-label="回复长度"><button type="button" data-effort="low" title="低档：简短回复，最快">低</button><button type="button" data-effort="high" title="中档：默认" aria-pressed="true">中</button><button type="button" data-effort="max" title="高档：更详细，上限更高">高</button></span>
+      <button type="button" id="bwCfg" title="模型设置（本地大模型）">设置</button><button type="button" id="bwNew" title="新开一个对话">新对话</button><button type="button" id="bwClose" aria-label="收起大脑窗口">×</button></header>
+    <div id="bwUsage" class="bw-usage" role="button" tabindex="0" aria-label="本对话 token 用量，点击刷新" title="本对话的 token 用量；本地模型不产生费用">
       <span class="u"><i>本对话</i><b data-k="tok">—</b><em>tok</em></span><span class="sep">·</span>
-      <span class="u"><i>花费</i><b data-k="cost">—</b></span><span class="sep">·</span>
-      <span class="u"><i>余额</i><b data-k="bal">—</b></span><span class="rf" aria-hidden="true">↻</span>
+      <span class="u"><i>费用</i><b data-k="cost">免费</b></span><span class="rf" aria-hidden="true">↻</span>
     </div>
     <div id="bwTabs" class="bw-conv-tabs" role="tablist" aria-label="对话标签"></div>
     <div class="tabs" role="tablist"><button type="button" role="tab" data-tab="chat" aria-selected="true">对话</button><button type="button" role="tab" data-tab="ab" aria-selected="false">能力与学习</button></div>
@@ -285,7 +285,7 @@ function bwCloseTab(id) {
   document.body.appendChild(w);
   BW.el = w;
   const $b = s => w.querySelector(s), chat = $b('#bwChat'), ab = $b('#bwAb'), ta = $b('#bwIn');
-  /* keys typed here belong to the brain window, never to Jarvis's own shortcuts (space to talk, arrows for subtitles) */
+  /* keys typed here belong to the brain window, never to 铁蛋系统's own shortcuts (space to talk, arrows for subtitles) */
   w.addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.stopPropagation(); return brainClose(); }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); brainSend(); }
@@ -297,6 +297,7 @@ function bwCloseTab(id) {
   $b('#bwClose').onclick = brainClose;
   $b('#bwSend').onclick = () => brainSend();
   $b('#bwStop').onclick = () => { const t = bwCur(); if (t) liveSend({ type: 'brain_cancel', tab: t.id }); };
+  $b('#bwCfg').onclick = () => { if (window.ONBOARD && window.ONBOARD.open) { liveSend({ type: 'llm_status' }); window.ONBOARD.open(); } };
   $b('#bwNew').onclick = () => bwNewTab({ announce: true });
   /* reasoning tier for the model: 低 / 中 / 高, remembered per conversation */
   w.querySelectorAll('#bwEffort button').forEach(b => b.onclick = () => {
@@ -337,7 +338,7 @@ function brainOpen(task) {
   if (!BW.tabs.size) bwNewTab({ id: 'default', note: '复杂的事在这里交给大脑：学新本事、做东西、修问题。每一步都会显示在这里，需要你同意的操作会先问你。', select: true });
   BW.open = true; BW.el.classList.add('on');
   const b = document.getElementById('btnBrain'); if (b) b.setAttribute('aria-pressed', 'true');
-  try { dormHold = false; wakeUI(); } catch (_) {}
+  try { dormHold = false; wakeUI(); sleepUI(30000); } catch (_) {}
   const t = bwCur();
   if (t) { liveSend({ type: 'brain_usage', tab: t.id }); }
   if (task) {
@@ -375,8 +376,12 @@ function brainSend() {
   const t = bwCur(), ta = bwInput(); if (!t || !ta) return;
   const text = ta.value.trim();
   if (!text || t.busy) return;
-  const images = t.images.map(i => ({ data: i.data, mime: i.mime }));
-  if (!liveSend({ type: 'brain_prompt', text, images, tab: t.id })) { brainAdd('bw-err', '贾维斯的语音服务没有连接，大脑暂时用不了。', null, t); return; }
+  let images = t.images.map(i => ({ data: i.data, mime: i.mime }));
+  if (images.length && !/vl|vision|llava|gemma-4/i.test(BW.model || '')) {
+    brainAdd('bw-note', '当前本地模型不支持图片输入，已仅发送文字。', null, t);
+    images = [];
+  }
+  if (!liveSend({ type: 'brain_prompt', text, images, tab: t.id })) { brainAdd('bw-err', '铁蛋系统的语音服务没有连接，大脑暂时用不了。', null, t); return; }
   brainAdd('bw-you', text, null, t);
   if (/^对话 \d+$/.test(t.title)) { t.title = text.slice(0, 14) + (text.length > 14 ? '…' : ''); bwPaintTab(t.id); }
   ta.value = ''; t.draft = ''; t.images = []; bwRenderImages(t);
@@ -408,7 +413,7 @@ function brainMd(s) {
   return parts.map((p, i) => i % 2 ? `<pre>${escapeHtml(p)}</pre>` :
     escapeHtml(p).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').split(/\n{2,}/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('')).join('');
 }
-/* The working steps (thoughts, tool calls, the code Jarvis runs) fold into one line per turn.
+/* The working steps (thoughts, tool calls, the code 铁蛋系统 runs) fold into one line per turn.
    Only the Chinese answer is meant to be read; the line says what it is doing while it works,
    then reads 过程 · N 步 and opens on a click. */
 function bwTrace(t) {
@@ -454,15 +459,21 @@ function brainEvent(m) {
   }
   if (!t) t = bwNewTab({ id, note: '新对话', select: false });
   const isCur = () => t === bwCur();
+  if (k === 'model') {
+    BW.model = m.model || '本地模型';
+    if (isCur()) bwUpdateHeader();
+    return;
+  }
   if (k === 'usage_stats') {
     t.stats = m;
-    if (isCur()) bwPaintUsage(t);
+    if (m.model) BW.model = m.model;
+    if (isCur()) { bwPaintUsage(t); bwUpdateHeader(); }
     return;
   }
   if (k === 'effort') {
     if (m.level) t.effort = m.level;
     if (isCur()) bwUpdateHeader(); else bwPaintTab(t.id);
-    if (m.ok === false) brainAdd('bw-note', '档位没能切换（这个 Harness 版本可能不支持）：' + (m.error || ''), null, t);
+    if (m.ok === false) brainAdd('bw-note', '档位没能切换：' + (m.error || ''), null, t);
     return;
   }
   if (k === 'status') {
@@ -565,6 +576,7 @@ function brainAbilities(m) {
   const KIND = { learn: '学新本事', habit: '改习惯', fix: '需要改程序' };
   const ideas = m.ideas || [];
   ab.innerHTML =
+    `<div class="ab-want"><input id="abWant" placeholder="想让它学会什么？例如：把一句话倒过来说" spellcheck="false" autocomplete="off"><button type="button" id="abWantAdd">加入学习清单</button></div>` +
     (ideas.length ? `<h4>复盘建议 · 等你决定（${ideas.length}）</h4>` + ideas.map(p => card({ name: `${KIND[p.kind] || p.kind} · ${p.title}`, description: `${p.why}${p.evidence ? ' · 证据：' + p.evidence : ''}${p.plan ? ' · 打算：' + p.plan : ''}`, last: p.day },
       p.kind === 'fix' ? btn('approve_proposal', p.id, '知道了', true) + btn('reject_proposal', p.id, '忽略') : btn('approve_proposal', p.id, '同意', true) + btn('reject_proposal', p.id, '不用'))).join('') : '') +
     `<h4>试用区 · 等你批准（${m.trial.length}）</h4>` + (m.trial.map(x => card(x, btn('install', x.folder, '装上', true))).join('') || '<div class="bw-note">暂无</div>') +
@@ -576,5 +588,15 @@ function brainAbilities(m) {
     if (b.dataset.act === 'install') liveSend({ type: 'brain_install', name: b.dataset.name });
     else liveSend({ type: 'brain_manage', action: b.dataset.act, name: b.dataset.name });
   });
+  const wantAdd = ab.querySelector('#abWantAdd'), wantInp = ab.querySelector('#abWant');
+  if (wantAdd && wantInp) {
+    const add = () => {
+      const v = wantInp.value.trim(); if (!v) return;
+      liveSend({ type: 'brain_manage', action: 'note', name: v });
+      wantInp.value = '';
+    };
+    wantAdd.onclick = add;
+    wantInp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+  }
 }
 /* brain-window>> */

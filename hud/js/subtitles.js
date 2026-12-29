@@ -47,7 +47,7 @@ function subsPaginate(entry) {
 function subsRender(typed) {
   const e = SUBS.log[SUBS.at]; if (!e) { sub.innerHTML = ''; return; }
   const pages = e.pages || (e.pages = subsPaginate(e)), p = pages[SUBS.page] || pages[0];
-  const tag = e.who === 'you' ? '<span class="who you">YOU</span>' : '<span class="who">JARVIS</span>';
+  const tag = e.who === 'you' ? '<span class="who you">YOU</span>' : '<span class="who">铁蛋系统</span>';
   const enText = typed == null ? p.en : p.en.slice(0, typed);
   const caret = typed != null && typed < p.en.length ? '<span class="caret"></span>' : '';
   const back = !SUBS.live ? `<em class="sub-hist">${SUBS.at + 1}/${SUBS.log.length}</em>` : '';
@@ -60,7 +60,10 @@ function subsOwned() { return SUBS.el && sub.contains(SUBS.el); }
 function subsPlay(speed, done) {
   /* type the current page, hold it as long as it takes to say, then turn to the next one */
   clearInterval(typeTimer); clearTimeout(SUBS.pageT);
-  const e = SUBS.log[SUBS.at], pages = e.pages || (e.pages = subsPaginate(e)), p = pages[SUBS.page];
+  const e = SUBS.log[SUBS.at]; if (!e) { SUBS.busy = false; return; }
+  const pages = e.pages || (e.pages = subsPaginate(e));
+  if (!Array.isArray(pages) || !pages.length || !pages[SUBS.page]) SUBS.page = 0;
+  const p = pages[SUBS.page]; if (!p) { SUBS.busy = false; return; }
   let i = 0; SUBS.busy = true; subsRender(0);
   typeTimer = setInterval(() => {
     if (!subsOwned()) { clearInterval(typeTimer); SUBS.busy = false; return; }
@@ -78,7 +81,7 @@ function typeOut(who, text, speed = 45, done, zh) {
   const entry = { who, en: String(text || ''), zh: zh ? String(zh) : '', t: Date.now() };
   const last = SUBS.log[SUBS.log.length - 1];
   if (last && last.who === who && last.en === entry.en && Date.now() - last.t < 4000) SUBS.log.pop();   /* the same line sent twice */
-  if (/说 “Hey Jarvis” 就可以跟我说话/.test(entry.en)) entry.boot = true;   /* the start-up greeting is shown, not kept */
+  if (/说 “铁蛋” 就可以跟我说话/.test(entry.en)) entry.boot = true;   /* the start-up greeting is shown, not kept */
   SUBS.log.push(entry); if (SUBS.log.length > SUBS_KEEP) SUBS.log.shift();
   subsSave();
   SUBS.at = SUBS.log.length - 1; SUBS.page = 0; SUBS.live = true;

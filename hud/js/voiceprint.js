@@ -33,7 +33,7 @@ function enrollUpdate(m) {
   if (cnt) cnt.textContent = `${ENR.got} / ${ENR.lines.length}`;
   if (m.short && msg) msg.textContent = '这句太短了，请把整句读完';
   else if (m.ok && msg && !m.done) msg.textContent = '好的，下一句';
-  if (m.done) { if (msg) msg.textContent = '完成：以后贾维斯只回应你的声音'; setTimeout(() => el.classList.remove('on'), 4000); }
+  if (m.done) { if (msg) msg.textContent = '完成：以后铁蛋系统只回应你的声音'; setTimeout(() => el.classList.remove('on'), 4000); }
   if (m.error) { if (msg) msg.textContent = m.error === 'timeout' ? '太久没听到，先停下了。随时可以再说“录入声纹”。' : '没录成：' + m.error; setTimeout(() => el.classList.remove('on'), 5000); }
 }
 function notYou(m) {

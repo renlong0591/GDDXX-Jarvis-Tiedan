@@ -1,7 +1,7 @@
 """Douyin creator-backend numbers, read from screenshots the user drops on the Desktop.
 
 The user screenshots the 抖音创作者中心 pages of a video (总览 / 流量分析) onto the Desktop and asks
-"how did yesterday's video do?". Jarvis reads the newest screenshots with the system's text
+"how did yesterday's video do?". 铁蛋系统 reads the newest screenshots with the system's text
 recognition (Apple Vision on macOS, RapidOCR elsewhere; fully offline), pulls out the numbers, keeps a small history in
 ~/.jarvis/creator_history.json so later videos can be compared, and shows a data panel on the HUD.
 Nothing leaves this computer except what the language model is told."""

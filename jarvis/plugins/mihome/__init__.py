@@ -153,7 +153,7 @@ def control(device, feature, action):
         send(d, siid, piid, value)
         if feature == "rack":
             return {"ok": True, "device": d["name"], "feature": feature, "action": action}
-        # read it back, so Jarvis only says "it's off" when the device really says so
+        # read it back, so 铁蛋系统 only says "it's off" when the device really says so
         time.sleep(0.4)
         try:
             now = bool(read(d, siid, piid))

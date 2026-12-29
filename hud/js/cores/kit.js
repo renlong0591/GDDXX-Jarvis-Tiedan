@@ -1,6 +1,6 @@
 'use strict';
 /* <<core:kit */
-/* Shared pieces for the rewritten skin cores (Claude, 2026-10-29): Jarvis's abilities, which message means which ability
+/* Shared pieces for the rewritten skin cores (Claude, 2026-10-29): 铁蛋系统's abilities, which message means which ability
    is at work, the 3D control every core shares (drag / palm turns it, wheel zooms, double-click resets), and small helpers. */
 const SKAB = [
   { id: 'ear', zh: '听觉', en: 'HEARING', c: '#2fd27a' },

@@ -31,14 +31,14 @@
   el.id = 'llmPanel'; el.hidden = true;
   el.innerHTML = `<div class="box" role="dialog" aria-labelledby="llmTitle">
   <h2 id="llmTitle">接入大脑<small>CONNECT A BRAIN</small></h2>
-  <p class="lead">贾维斯听、说、显示都在本机完成，理解和决策交给你选的大模型。选一个服务商，填上密钥，测试通过就能用。密钥只保存在这台电脑上。</p>
+  <p class="lead">铁蛋系统听、说、显示都在本机完成，理解和决策交给你选的大模型。选一个服务商，填上密钥，测试通过就能用。密钥只保存在这台电脑上。</p>
   <div class="chips" id="llmChips"></div>
   <label>接口地址 Base URL</label><input id="llmBase" spellcheck="false" placeholder="https://.../v1">
   <label>密钥 API Key<a id="llmKeyLink" target="_blank" rel="noopener" hidden>去申请 ↗</a></label>
   <input id="llmKey" type="password" spellcheck="false" autocomplete="off">
   <label>模型 Model</label>
   <div class="row"><input id="llmModel" list="llmModels" spellcheck="false"><datalist id="llmModels"></datalist><button class="small" id="llmList" type="button">获取模型列表</button></div>
-  <label>贾维斯怎么称呼你</label><input id="llmName" placeholder="sir">
+  <label>铁蛋系统怎么称呼你</label><input id="llmName" placeholder="sir">
   <div class="result" id="llmResult"></div>
   <div class="acts"><button type="button" id="llmLater">稍后</button><button type="button" id="llmTest">测试连接</button><button type="button" class="go" id="llmSave" disabled>保存</button></div>
 </div>`;
@@ -84,7 +84,7 @@
       $('#llmResult').textContent = `找到 ${m.models.length} 个模型，点模型框选择。`;
     } else if (m.kind === 'saved') {
       S.hasKey = !!m.has_key;
-      $('#llmResult').innerHTML = '<span class="ok">✓ 已保存。说 “Hey Jarvis” 试试吧。</span>';
+      $('#llmResult').innerHTML = '<span class="ok">✓ 已保存。说 “铁蛋” 试试吧。</span>';
       setTimeout(close, 1200);
     } else if (m.kind === 'status') status(m);
     else if (m.kind === 'error') $('#llmResult').innerHTML = `<span class="bad">✕ ${esc(m.error)}</span>`;

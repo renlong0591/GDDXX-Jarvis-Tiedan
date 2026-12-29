@@ -1,5 +1,5 @@
 """macOS: Apple's built-in Vision framework for hands and text (offline, fast on Apple silicon), AVFoundation for the
-camera permission, and a login item so Jarvis opens with the morning briefing."""
+camera permission, and a login item so 铁蛋系统 opens with the morning briefing."""
 import os
 import subprocess
 import time
@@ -119,6 +119,6 @@ def autostart(on=True):
     if on:
         script = f'tell application "System Events" to make login item at end with properties {{path:"{app}", hidden:false}}'
     else:
-        script = 'tell application "System Events" to delete (every login item whose name is "Jarvis")'
+        script = 'tell application "System Events" to delete (every login item whose name is "铁蛋系统")'
     r = subprocess.run(["osascript", "-e", script], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=30)
     return {"ok": r.returncode == 0, "on": on, "error": r.stderr[-300:] if r.returncode else ""}

@@ -1,8 +1,8 @@
 """The user's settings, in ~/.jarvis/config.json. This file holds API keys, so it stays on this computer:
-it is written readable by the current user only, and nothing in Jarvis ever uploads or logs it.
+it is written readable by the current user only, and nothing in 铁蛋系统 ever uploads or logs it.
 
   {
-    "name": "sir",                       how Jarvis addresses the user
+    "name": "sir",                       how 铁蛋系统 addresses the user
     "reply_lang": "en",                  en = English voice with a Chinese subtitle (default) · zh = Chinese
     "llm":   {"provider": "deepseek", "base_url": "...", "api_key": "...", "model": "..."},
     "amap":  {"key": "..."},             optional: weather and routes in China (plugin amap)

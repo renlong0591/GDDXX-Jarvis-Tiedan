@@ -5,7 +5,7 @@
   hand_detector()              finds hands in a camera frame: detect(frame_bgr) -> [{joint: (x, y)}]
                                (x, y mirrored, 0..1 from the top-left, joints named as in gesture.py)
   ocr(path)                    text boxes on an image: [{"t", "x", "y", "w", "h"}], 0..1 from the top-left
-  autostart(on)                open Jarvis when the user logs in (the morning briefing needs it)
+  autostart(on)                open 铁蛋系统 when the user logs in (the morning briefing needs it)
 
 macOS uses Apple's built-in Vision framework; Windows and Linux use MediaPipe and RapidOCR (pip packages).
 """

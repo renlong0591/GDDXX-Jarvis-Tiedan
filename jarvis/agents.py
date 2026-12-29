@@ -1,6 +1,6 @@
-"""What the HUD's Agent panel shows: the helpers Jarvis hands work to, and what each is doing right now.
+"""What the HUD's Agent panel shows: the helpers 铁蛋系统 hands work to, and what each is doing right now.
 
-  brain    the deep brain (DeepSeek Harness, plugin harness): a conversation in the brain window
+  brain    the deep brain (local LLM via plugin harness): a conversation in the brain window
   jobs     background jobs from ask_harness (documents, programs, files)
   learn    abilities on the learning list and trial abilities waiting for the user's approval
   review   the nightly review of the day and its open suggestions
@@ -13,20 +13,23 @@ from . import tools
 
 
 def _brain(h):
-    if not h or not h.available():
-        return {"state": "off", "desc": "未安装 DeepSeek Harness"}
-    B = h.brainlink.BRAIN
+    from .plugins.harness import brainlink
+    B = brainlink.BRAIN
+    if not B.available():
+        return {"state": "off", "desc": "未接入本地大模型"}
     if B.busy:
         tab = next(iter(B.busy_tabs), "default")
         return {"state": "run", "desc": "处理中 · " + (B.asked.get(tab, "") or "…")[:40]}
     if getattr(B, "perm_tab", None):
         return {"state": "warn", "desc": "等你批准一个操作"}
-    return {"state": "idle", "desc": "空闲 · 复杂的事交给我"}
+    return {"state": "idle", "desc": "空闲 · " + (B.model or "本地模型")}
 
 
 def _jobs(h):
-    if not h or not h.available():
-        return {"state": "off", "desc": "未安装 DeepSeek Harness"}
+    if not h:
+        return {"state": "off", "desc": "工坊插件已关闭（控制台 → 插件）"}
+    if not h.available():
+        return {"state": "off", "desc": "未检测到 dsh（可选，可在插件页填路径）"}
     jobs = sorted(h.JOBS.values(), key=lambda j: j["started"])
     work = [j for j in jobs if j["state"] == "working"]
     if work:

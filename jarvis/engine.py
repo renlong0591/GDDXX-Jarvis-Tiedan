@@ -1,14 +1,14 @@
-"""Voice state machine: always standing by, wake on "嗨，贾维斯", barge-in while speaking.
+"""Voice state machine: always standing by, wake on "嗨，铁蛋系统", barge-in while speaking.
 
 Feed 16 kHz mono float32 audio in any chunk size with feed(). The engine never keeps
 audio or text from speech that did not start with the wake phrase.
 
 Events (on_event(name, data)):
   wake      KWS heard the wake phrase; UI should light up right away
-  ack       woke with no command yet ("嗨，贾维斯" alone); say "我在" and wait
+  ack       woke with no command yet ("嗨，铁蛋系统" alone); say "我在" and wait
   command   {'text': ...} the words after the wake phrase; run it
   rejected  KWS fired but ASR found no wake phrase (TV, similar words)
-  barge_in  user started talking over Jarvis; stop TTS now
+  barge_in  user started talking over 铁蛋系统; stop TTS now
   stop      the barge-in was just "停/别说了"; stay quiet
   timeout   woke but nothing followed
 """
@@ -18,19 +18,21 @@ import numpy as np
 from . import models
 from .wake import split_wake, greet_wake
 
-WAKE_REMNANT = re.compile(r"^(?:(?:[嗨嘿海开哎诶]?[贾加嘉甲假佳哎诶]?[维为威卫伟][斯思丝司死])|(?:(?:hey|hi|okay|ok|a)[\s,]+)?(?:jarvis|javis|jarvas|jervis|jarves|travis|harvis|service)\b)[，,。.!\s]*", re.I)
-NAME_LIKE = re.compile(r"(?:jar|jer|ja|tra|dja|cha|har|gar)\s?v[aei]?[sz]\b", re.I)
+WAKE_REMNANT = re.compile(r"^(?:(?:[嗨嘿海开哎诶]?(?:[贾加嘉甲假佳哎诶]?[维为威卫伟][斯思丝司死]|[铁贴跌提][蛋但淡担旦胆大达打搭答](?:儿)?))|(?:(?:hey|hi|okay|ok|a)[\s,]+)?(?:jarvis|javis|jarvas|jervis|jarves|travis|harvis|service)\b)[，,。.!\s]*", re.I)
+NAME_LIKE = re.compile(r"(?:[铁贴跌提][蛋但淡担旦胆大达打搭答](?:儿)?|(?:jar|jer|ja|tra|dja|cha|har|gar)\s?v[aei]?[sz]\b)", re.I)
 FILLER = re.compile(r"^(?:[嗯啊哦呃额唉哎嗷噢 ]{1,3}|(?:um+|uh+|hmm+|mm+|ah+|oh)(?:[ ,]+(?:um+|uh+|hmm+|mm+|ah+|oh))*)[。.!！?？]*$", re.I)
 STOP_WORDS = re.compile(r"^(?:停|停一下|停下|别说了|不用说了|闭嘴|好了|可以了|行了|算了|(?:okay|ok|alright)?[ ,]*(?:stop|wait|hold on|enough|that's enough|never mind|nevermind|cancel|shut up|be quiet|quiet|thanks|thank you|got it|okay|ok)(?:[ ,]+(?:jarvis|please|now|thanks|that's fine|it))*)[。.!！?？]*$", re.I)
 
 
 class VoiceEngine:
-    def __init__(self, on_event, *, follow_window=8.0, barge_ms=350, echo_ratio=0.6,
+    def __init__(self, on_event, *, follow_window=8.0, barge_ms=500, echo_ratio=1.1,
                  asr_fallback=True, max_segment=15.0, wake_trust=0.6, vad_tail=0.45, preroll=0.6, pad=0.25, wake=None, vad=None, asr=None):
         self.emit = on_event
         self.follow_window = follow_window
         self.barge_ms = barge_ms
         self.echo_ratio = echo_ratio
+        self.barge_corr_limit = 0.55
+        self.allow_barge = True
         self.asr_fallback = asr_fallback
         self.max_segment = max_segment
         self.preroll = preroll
@@ -46,17 +48,20 @@ class VoiceEngine:
         self.follow = False         # next segment is a command without wake phrase
         self.speech_run = 0.0       # seconds of continuous speech while speaking
         self.ref_rms = 0.0          # playback level reported by the player
+        self.ref_corr = 0.0         # correlation between mic and speaker reference (echo detector)
         self.cut_from = None
         self.kw_strong = False
         self.wake_peak = 0.0
         self.vad_tail = vad_tail       # = the VAD's min_silence
-        self.wake_trust = wake_trust   # acoustic score that wakes even if the transcript missed "Jarvis"
+        self.wake_trust = wake_trust   # acoustic score that wakes even if the transcript missed "铁蛋系统"
         self.verify_at = None
         self.held = None
         self.busy_since = 0.0
         self.barged = False
-        self.said = ""              # what Jarvis just said, to drop its own echo
+        self.said = ""              # what 铁蛋系统 just said, to drop its own echo
         self.drop_before = None
+        self.quiet_until = None     # short cooldown after TTS ends, to swallow late speaker echo
+        self.echo_guard_until = None  # longer window with looser echo similarity check
         self.pending_ack = False    # wake confirmed while the user was still talking
         self.ring = np.zeros(int(30 * models.SR), np.float32)   # last 30 s, for onset padding
         self.log = []
@@ -70,7 +75,7 @@ class VoiceEngine:
         self.state = "thinking"
 
     def set_speaking(self, on: bool, said: str = ""):
-        """Jarvis started (on) or finished (off) talking. When it finishes on its own, the
+        """铁蛋系统 started (on) or finished (off) talking. When it finishes on its own, the
         conversation stays open: the next thing the user says is heard without the wake word."""
         if on:
             if self.state in ("standby", "awake", "thinking"):
@@ -85,11 +90,32 @@ class VoiceEngine:
             self.woke_at = self.verify_at = None
             self.cut_from = None
             self.drop_before = t            # segments that ended while it talked were its own voice
+            self.quiet_until = None if self.allow_barge else t + 2.5
+            self.echo_guard_until = t + (2.5 if self.allow_barge else 6.0)
             self.said = said
             self.wait_until = t + self.follow_window
 
-    def set_playback_level(self, rms: float):
+    def set_playback_level(self, rms: float, corr: float = 0.0):
         self.ref_rms = rms
+        self.ref_corr = corr
+
+    def cool_down(self, seconds=2.5):
+        """Swallow the speaker tail after playback was cut short by stop / barge-in."""
+        t = self.now()
+        self.quiet_until = t + seconds
+        self.echo_guard_until = t + seconds + 4.0
+
+    def set_barge_mode(self, on: bool):
+        """Console switch: allow the user to cut in while 铁蛋系统 is speaking.
+
+        On  = responsive barge-in (220 ms, looser echo gate, no post-TTS cooldown);
+        Off = strict echo-safe mode (500 ms, tight gate, 2.5 s post-TTS cooldown).
+        Chinese echo detection stays active in both modes so 铁蛋系统 never loops on its own voice.
+        """
+        self.allow_barge = bool(on)
+        self.barge_ms = 220 if self.allow_barge else 500
+        self.echo_ratio = 0.75 if self.allow_barge else 1.10
+        self.barge_corr_limit = 0.75 if self.allow_barge else 0.55
 
     # -- audio -----------------------------------------------------------
     def feed(self, chunk):
@@ -114,7 +140,9 @@ class VoiceEngine:
             self._on_kws(hit, t)
 
         if self.state in ("speaking", "thinking") and not self.follow:
-            loud = rms > self.echo_ratio * self.ref_rms + 0.004
+            # A high mic/reference correlation means the microphone is still hearing 铁蛋系统's
+            # own voice: never treat that as a user barge-in.
+            loud = (rms > self.echo_ratio * self.ref_rms + 0.005) and self.ref_corr < self.barge_corr_limit
             self.speech_run = self.speech_run + len(frame) / models.SR if (speaking_now and loud) else 0.0
             if self.speech_run * 1000 >= self.barge_ms:
                 self._barge(t, "voice")
@@ -152,6 +180,7 @@ class VoiceEngine:
         self.follow = self.barged = self.pending_ack = False
         self.said = ""
         self.drop_before = None
+        self.quiet_until = self.echo_guard_until = None
 
     def _on_kws(self, keyword, t):
         if self.state in ("speaking", "thinking"):
@@ -160,7 +189,7 @@ class VoiceEngine:
         if self.state == "standby":
             self.state = "awake"
             self.woke_at = t
-            self.kw_strong = keyword.startswith(("嗨", "嘿", "hey"))
+            self.kw_strong = models.CN_WAKE or keyword.startswith(("嗨", "嘿", "hey"))
             self.wake_peak = getattr(self.wake, "score", 0.0)
             self.wait_until = None
             self._event("wake", {"keyword": keyword})
@@ -190,7 +219,7 @@ class VoiceEngine:
         self.wait_until = t + self.follow_window
         held, self.held = self.held, None
         if held:
-            self._on_segment(held[0], held[1], t)   # "Hey Jarvis, turn on the light" in one breath
+            self._on_segment(held[0], held[1], t)   # "Hey 铁蛋系统, turn on the light" in one breath
         if self.state == "awake":
             if self.vad.is_speech_detected():
                 self.pending_ack = True     # still talking: maybe the request follows in the same breath
@@ -204,6 +233,7 @@ class VoiceEngine:
         self.cut_from = t - self.speech_run - self.preroll   # drop any echo before the user spoke
         self.barged = True
         self.speech_run = 0.0
+        self.quiet_until = None      # a real user cut in: listen right away
         self._event("barge_in", {"by": why})
 
     def _span(self, start, end):
@@ -269,6 +299,8 @@ class VoiceEngine:
 
         if self.state == "awake":
             if self.follow:
+                if self.quiet_until is not None and t < self.quiet_until:
+                    return
                 if self.drop_before is not None and end < self.drop_before:
                     return
                 if self.cut_from is not None:
@@ -303,10 +335,10 @@ class VoiceEngine:
                         self.pending_ack = False
                         self._event("ack", {})
                     return
-                if not holds_wake and not self.barged and self._is_echo(cmd):
+                if not holds_wake and self._is_echo(cmd, loose=(self.echo_guard_until is not None and t < self.echo_guard_until)):
                     print("ignored (own echo):", cmd, flush=True)
                     return
-                # a short word thrown in while Jarvis talks means "stop"; real requests are longer
+                # a short word thrown in while 铁蛋系统 talks means "stop"; real requests are longer
                 short = self.barged and (len(cmd.split()) < 3 if cmd.isascii() else len(cmd) < 4)
                 if short or STOP_WORDS.match(cmd) or FILLER.match(cmd) or (len(cmd) <= 4 and "停" in cmd) or (len(cmd) <= 12 and re.search(r"\bstop\b", cmd, re.I)):
                     self._event("stop", {"text": cmd})
@@ -327,7 +359,7 @@ class VoiceEngine:
                 text = self._text(samples[: int(self.max_segment * models.SR)], mixed=True)
                 woke, cmd = split_wake(text, trusted=self.kw_strong)
                 if not woke and self.kw_strong:
-                    # KWS heard the full "嗨贾维斯"; trust it and transcribe only what came after
+                    # KWS heard the full "嗨铁蛋系统"; trust it and transcribe only what came after
                     rest = samples[int(max(0.0, self.woke_at - start) * models.SR):]
                     cmd = self._text(rest, mixed=True) if len(rest) > 0.3 * models.SR else ""
                     woke = True
@@ -340,21 +372,53 @@ class VoiceEngine:
                     return
                 self._deliver(cmd, t)
 
-        if self.state in ("speaking", "thinking") and not self.follow and dur >= 0.35 and start >= self.busy_since:
+        if self.state in ("speaking", "thinking") and not self.follow and dur >= 0.35 and start >= self.busy_since and self.ref_corr < self.barge_corr_limit:
             # short words like "停" can finish before the live check fires; catch them here
-            if float(np.sqrt(np.mean(samples ** 2))) > max(0.012, 1.5 * self.echo_ratio * self.ref_rms):
+            if float(np.sqrt(np.mean(samples ** 2))) > max(0.02, 1.5 * self.echo_ratio * self.ref_rms):
+                if self.allow_barge and dur <= 1.4:
+                    # A short utterance during playback may be "停 / 别说了": stop immediately.
+                    try:
+                        txt = self._text(samples[: int(1.4 * models.SR)], mixed=True)
+                        if STOP_WORDS.match(txt) or (len(txt) <= 4 and "停" in txt):
+                            self._event("stop", {"text": txt})
+                            self._reset()
+                            return
+                    except Exception:
+                        pass
                 self._barge(t, "voice")
                 self.cut_from = None
                 self._on_segment(samples, start, t)
         # other segments while thinking/speaking are echo or noise: ignore
 
-    def _is_echo(self, cmd):
-        """The open mic after a reply can pick up the end of Jarvis's own sentence (late echo)."""
+    def _is_echo(self, cmd, loose=False):
+        """The open mic after a reply can pick up the end of 铁蛋系统's own sentence (late echo).
+
+        Handles both English words and Chinese characters/bigrams: TTS echo is usually a
+        garbled fragment of the sentence just spoken. `loose=True` applies during the short
+        window right after TTS ends, where wireless-speaker delay and ASR errors can distort
+        the echo heavily; real commands asked later are judged by the stricter rules.
+        """
         if not self.said:
             return False
         w = re.findall(r"[a-z']+", cmd.lower())
         said = set(re.findall(r"[a-z']+", self.said.lower()))
-        return bool(w) and sum(x in said for x in w) >= 0.7 * len(w)
+        if w and sum(x in said for x in w) >= 0.7 * len(w):
+            return True
+        c = re.findall(r"[\u4e00-\u9fff]", cmd or "")
+        s = re.findall(r"[\u4e00-\u9fff]", self.said or "")
+        if len(c) < 2 or len(s) < 2:
+            return False
+        cb, sb = set(zip(c, c[1:])), set(zip(s, s[1:]))
+        if cb and sum(x in sb for x in cb) >= 0.50 * len(cb):
+            return True
+        # Heavily garbled ASR of the spoken sentence: character overlap still gives it away
+        if loose and len(set(c) & set(s)) >= 0.35 * len(set(c)):
+            return True
+        spoken = "".join(s)
+        for k in range(min(len(c), len(spoken)), 2, -1):
+            if any("".join(c[i:i + k]) in spoken for i in range(len(c) - k + 1)):
+                return True
+        return False
 
     def _deliver(self, cmd, t):
         if cmd:

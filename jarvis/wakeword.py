@@ -55,6 +55,7 @@ class HeyJarvis:
 class SherpaKws:
     def __init__(self, spotter):
         self.kws = spotter; self.stream = spotter.create_stream()
+        self.score = 0.0
 
     def process(self, frame):
         self.stream.accept_waveform(16000, frame)
@@ -64,4 +65,7 @@ class SherpaKws:
             r = self.kws.get_result(self.stream)
             if r:
                 hit = r; self.kws.reset_stream(self.stream)
+        # Sherpa KWS returns only the matched keyword, not a confidence; expose a decaying
+        # indicator so the HUD wake meter and logs still reflect detections.
+        self.score = 1.0 if hit else max(0.0, self.score * 0.96)
         return hit

@@ -1,4 +1,4 @@
-"""Wake phrase text checks, ported from the old Jarvis wake-phrase.js.
+"""Wake phrase text checks, ported from the old 铁蛋系统 wake-phrase.js.
 
 KWS gives a fast acoustic hit; this second check runs on the ASR text so TV
 audio or a sentence that merely sounds close does not wake Jarvis.
@@ -7,10 +7,12 @@ import re
 
 STRONG = [
     "jarvis", "javis", "jarviss", "jarves", "jarvice", "jarvas", "jervis",
-    "贾维斯", "加维斯", "扎维斯", "嘉维斯", "假维斯", "佳维斯", "家维斯", "杰维斯", "贾维思",
+    "铁蛋系统", "加维斯", "扎维斯", "嘉维斯", "假维斯", "佳维斯", "家维斯", "杰维斯", "贾维思",
     "贾威斯", "贾伟思", "杰维思", "贾维丝", "贾维司", "佳伟斯", "家伟斯", "扎维丝", "扎维思",
     "扎维司", "炸维斯", "查维斯", "贾维士", "加微斯", "佳微斯", "嘉微斯", "贾薇斯", "賈維斯",
     "贾维诗", "贾维史", "甲维斯", "假威斯", "加威斯", "贾韦斯", "加维思", "佳维思",
+    "铁蛋儿", "铁蛋", "铁但", "贴蛋", "铁担", "铁旦", "铁淡", "跌蛋", "提蛋", "铁胆", "贴但",
+    "铁大", "铁达", "铁打", "铁搭", "贴大", "提大", "跌大", "铁答",
 ]
 PREFIX = ["hi", "hey", "hello", "嗨", "嘿", "hai", "海", "害", "还", "喂", "哎", "你好"]
 _PUNCT = re.compile(r"[\s\"'`~!@#$%^&*()_+\-=\[\]{};:,.<>/?\\|，。！？、；：“”‘’（）【】《》…—]")
@@ -62,7 +64,7 @@ def split_wake(text: str, trusted: bool = False):
             best = (i, i + len(tok))
     if best is None:
         # fuzzy Chinese hypothesis: 贾/加/嘉 + 维/威 + 斯/思/丝/司 within the first 8 chars
-        m = re.search(r"[贾加扎嘉假家杰佳甲][维威薇微伟韦为卫唯][斯思丝司士诗史死]", low[:12])
+        m = re.search(r"(?:[贾加扎嘉假家杰佳甲][维威薇微伟韦为卫唯][斯思丝司士诗史死]|[铁贴跌提][蛋但淡担旦胆大达打搭答])", low[:12])
         if not m:
             return greet_wake(raw)      # claude-greet-wake
         best = (m.start(), m.end())

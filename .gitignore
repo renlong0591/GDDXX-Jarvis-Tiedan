@@ -11,3 +11,8 @@ config.json
 mihome.json
 .DS_Store
 platform/win/ChineseSimplified.isl
+# fork additions
+*.bak-*
+*.tmp
+_tmp/
+.workbuddy/

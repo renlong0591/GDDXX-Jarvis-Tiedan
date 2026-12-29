@@ -1,7 +1,7 @@
 """流浪地球计划 (The Earth Migration Project): an optional download, not shipped with Jarvis.
 
 It is github.com/oxomkbk/earth-migration (MIT), a WebGL film in two parts made as a fan work of 《流浪地球》. Because it
-is a fan work, Jarvis does not bundle it: the HUD offers a download button, and this module fetches the exact files of
+is a fan work, 铁蛋系统 does not bundle it: the HUD offers a download button, and this module fetches the exact files of
 one pinned commit (manifest.json: path, size, sha256 of every file) from the author's repository or a public CDN copy
 of it. Every file is checked against its sha256, so a mirror cannot change a byte. Then two small local changes:
 Google Fonts -> fonts in this folder (Google is often unreachable), and a `?lite` switch for its low-quality settings.
@@ -87,7 +87,7 @@ def _localise(root):
     s = p.read_text(encoding="utf-8")
     old = "const MOBILE = TOUCH || Math.min(innerWidth, innerHeight) < 700;"
     if old in s:
-        s = s.replace(old, old[:-1] + " || /[?&]lite\\b/.test(location.search);   // Jarvis: ?lite", 1)
+        s = s.replace(old, old[:-1] + " || /[?&]lite\\b/.test(location.search);   // 铁蛋系统: ?lite", 1)
         p.write_text(s, encoding="utf-8")
 
 
@@ -121,6 +121,7 @@ def install():
         return {"ok": True}
     except Exception as e:
         _state["error"] = str(e)[:300]
+        _state["progress"] = 0.0
         print(f"earth_migration: download failed: {e}", flush=True)
         _send(error=_state["error"])
         return {"ok": False, "error": _state["error"]}
@@ -157,6 +158,10 @@ def msg(m):
     if t == "em_status":
         _send(url=url(), busy=_state["busy"], progress=_state["progress"], error=_state["error"])
     elif t == "em_install":
+        if not _state["busy"]:                      # immediate ack so the button switches to 正在下载 right away
+            _state["error"] = ""
+            _state["progress"] = 0.0
+            _send(busy=True, progress=0.0)
         threading.Thread(target=install, daemon=True).start()
     elif t == "em_state":
         ON["at"] = time.time() if m.get("on") else 0

@@ -1,13 +1,13 @@
 'use strict';
 /* <<core:ion */
-/* 回路 · Jarvis core (Claude, 2026-10-29). Rewritten for the Jarvis scene after studying the ION theme: a circuit wall of six
+/* 回路 · 铁蛋系统 core (Claude, 2026-10-29). Rewritten for the 铁蛋系统 scene after studying the ION theme: a circuit wall of six
    decision columns, tangled plasma traces between the cards, plasma buses in the gaps, an ion orb that walks the decision path.
-   Here the six columns are how Jarvis actually handles a request: 输入 (what came in) -> 理解 (what it means) -> 推理 (the
+   Here the six columns are how 铁蛋系统 actually handles a request: 输入 (what came in) -> 理解 (what it means) -> 推理 (the
    brain) -> 决策 (which ability) -> 闸门 (safety and privacy checks) -> 执行 (what runs), and every card is a real part of Jarvis.
    idle = the orb waits on the wake-word card; listening = it moves to the speech card and the buses pulse with the mic level;
    heard = it crosses to 理解; thinking = it sits on the brain while side links flicker between cards; an ability put to use =
    it walks 决策 -> 闸门 (passes the check) -> 执行 in that ability's colour; speaking = it reaches 语音回答 and beats with the voice.
-   After a quiet spell the path fades and the orb glides back to wait for "Hey Jarvis". */
+   After a quiet spell the path fades and the orb glides back to wait for "铁蛋". */
 SKCORES.ion = function () {
   const TAU = Math.PI * 2, WS = 0.62;                                   /* wall units -> world units */
   const lite = typeof small !== 'undefined' && small;
@@ -21,15 +21,15 @@ SKCORES.ion = function () {
   const COLS = 6, ROWS = 6, PX = 1.0, CW = 0.74, CH = 0.28, ROW = 0.36;
   const colX = (c) => (c - 2.5) * PX, gapX = (g) => colX(g) + PX / 2, rowY = (r) => (2.5 - r) * ROW;
 
-  /* ---- the cards: what Jarvis really does at each step ---- */
+  /* ---- the cards: what 铁蛋系统 really does at each step ---- */
   const STAGE = [['INPUT', '输入'], ['PARSE', '理解'], ['REASON', '推理'], ['DECIDE', '决策'], ['GATE', '闸门'], ['EXECUTE', '执行']];
   const CARD = [
-    [['唤醒词', 'WAKE WORD', 'Hey Jarvis'], ['语音', 'SPEECH', '麦克风'], ['文字', 'TEXT', '输入框'], ['手势', 'GESTURE', '摄像头'], ['系统', 'SYSTEM', 'CPU · 内存 · 网络'], ['定时', 'TIMER', '日程提醒']],
+    [['唤醒词', 'WAKE WORD', '铁蛋'], ['语音', 'SPEECH', '麦克风'], ['文字', 'TEXT', '输入框'], ['手势', 'GESTURE', '摄像头'], ['系统', 'SYSTEM', 'CPU · 内存 · 网络'], ['定时', 'TIMER', '日程提醒']],
     [['转写', 'TRANSCRIBE', 'Parakeet · SenseVoice'], ['语种', 'LANGUAGE', '中 / 英'], ['声纹', 'VOICEPRINT', '是不是你'], ['意图', 'INTENT', '想让我做什么'], ['上下文', 'CONTEXT', '多轮对话'], ['打断', 'BARGE-IN', 'Stop · Wait']],
-    [['大脑', 'BRAIN', 'DeepSeek'], ['记忆', 'MEMORY', '最近的对话'], ['规划', 'PLAN', '拆成步骤'], ['工具', 'TOOLS', '选哪项能力'], ['翻译', 'TRANSLATE', '中文字幕'], ['直接回答', 'ANSWER', '不用工具']],
+    [['大脑', 'BRAIN', '本地模型'], ['记忆', 'MEMORY', '最近的对话'], ['规划', 'PLAN', '拆成步骤'], ['工具', 'TOOLS', '选哪项能力'], ['翻译', 'TRANSLATE', '中文字幕'], ['直接回答', 'ANSWER', '不用工具']],
     [['天气', 'WEATHER', '今天 · 三天'], ['导航', 'ROUTE', '路线 · 路况'], ['日程', 'SCHEDULE', '今日安排'], ['米家', 'HOME', '灯 · 晾衣架 · 风扇'], ['全息', 'HOLOGRAM', '模型 · 演示'], ['工坊', 'HARNESS', '文档 · 程序 · 图片']],
     [['安全清单', 'SAFETY', '门锁 · 电磁炉不可控'], ['本地优先', 'LOCAL', '数据不出门'], ['需要确认', 'CONFIRM', '等你点头'], ['置信度', 'CONFIDENCE', '≥ 0.85'], ['密钥', 'SECRETS', '只在本机'], ['限速重试', 'RETRY', '失败自动重试']],
-    [['高德', 'AMAP', '天气 · 路线'], ['日程表', 'PLANNER', '本地文件'], ['米家设备', 'MIJIA', '设备指令'], ['全息投影', 'HOLO', '粒子模型'], ['工坊作品', 'HARNESS', '桌面 · Jarvis 作品'], ['语音回答', 'VOICE', 'Jarvis 说话']]
+    [['高德', 'AMAP', '天气 · 路线'], ['日程表', 'PLANNER', '本地文件'], ['米家设备', 'MIJIA', '设备指令'], ['全息投影', 'HOLO', '粒子模型'], ['工坊作品', 'HARNESS', '桌面 · Jarvis 作品'], ['语音回答', 'VOICE', '铁蛋系统 说话']]
   ];
   const NK = COLS * ROWS, K = (c, r) => c * ROWS + r;
   /* an ability put to use -> its rows in 推理 / 决策 / 闸门 / 执行 */
@@ -206,7 +206,7 @@ SKCORES.ion = function () {
     orb.move = { c, r, x0: orb.x, y0: orb.y, x1: colX(c), y1: rowY(r), u: 0, dur: 0.3 + Math.hypot(colX(c) - orb.x, rowY(r) - orb.y) * 0.12 };
   };
 
-  /* ---- what Jarvis is doing -> the path ---- */
+  /* ---- what 铁蛋系统 is doing -> the path ---- */
   const use = (id) => { const R = ROUTE[id]; hiGoal = mix3(skHex(SKAB[SKAB_I[id]].c), WHITE, 0.15);
     if (path[0] == null) setRow(0, 1); if (path[1] == null) setRow(1, 3);
     setRow(2, R[0]); for (let c = 3; c < COLS; c++) setRow(c, R[c - 2]);

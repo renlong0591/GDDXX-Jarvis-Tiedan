@@ -1,9 +1,9 @@
 'use strict';
 /* <<core:ops */
-/* 图纸 · Jarvis core (Claude, 2026-10-29). Rewritten for the Jarvis scene after studying the PAPER OPS theme (an engineering
-   drawing on dark paper with a running log). Here Jarvis is the drawing: a technical drawing of Jarvis's own core, a hub with a
+/* 图纸 · 铁蛋系统 core (Claude, 2026-10-29). Rewritten for the 铁蛋系统 scene after studying the PAPER OPS theme (an engineering
+   drawing on dark paper with a running log). Here 铁蛋系统 is the drawing: a technical drawing of 铁蛋系统's own core, a hub with a
    ring of thirteen modules (one per ability), dimensioned and projected onto the sheet below, with a log band running round it
-   that records what Jarvis actually just did.
+   that records what 铁蛋系统 actually just did.
    idle = the finished drawing turns slowly; listening = a measuring ring with a vernier opens round the hub with the mic level and
    the hearing module is called out; thinking = the drawing is redrawn from construction lines up, part by part, the modules
    lighting as their lines go down; an ability put to use = its module gets a callout with a check mark and a line in the log;
@@ -112,7 +112,7 @@ SKCORES.ops = function () {
   /* the title block, lying on the sheet */
   const TB = (() => { const cv = document.createElement('canvas'); cv.width = 512; cv.height = 176; const x = cv.getContext('2d');
     x.strokeStyle = '#fff'; x.fillStyle = '#fff'; x.lineWidth = 2; x.strokeRect(4, 4, 504, 168); x.lineWidth = 1; x.beginPath(); x.moveTo(4, 70); x.lineTo(508, 70); x.moveTo(4, 122); x.lineTo(508, 122); x.moveTo(300, 70); x.lineTo(300, 172); x.stroke();
-    x.textBaseline = 'middle'; x.font = '600 34px Michroma,"JetBrains Mono",monospace'; x.fillText('J.A.R.V.I.S  CORE', 18, 38);
+    x.textBaseline = 'middle'; x.font = '600 34px Michroma,"JetBrains Mono",monospace'; x.fillText('铁蛋系统  CORE', 18, 38);
     x.font = '600 30px "PingFang SC","Hiragino Sans GB",sans-serif'; x.fillText('图纸 · 核心总装', 18, 97);
     x.font = '500 17px "JetBrains Mono",monospace'; x.fillText('13 MODULES', 316, 97); x.fillText('SCALE 1:1', 18, 148); x.fillText('REV 2026-10-29', 316, 148);
     const t = new THREE.CanvasTexture(cv); t.anisotropy = 4; return t; })();
@@ -145,7 +145,7 @@ SKCORES.ops = function () {
     add([0, y0, -z], [0, y0, z], 0.8); add([0, y0, z], [0, y1, z], 0.8); add([0, y1, z], [0, y1, -z], 0.8); add([0, y1, -z], [0, y0, -z], 0.8);
     for (let i = 1; i < 26; i++) { const zz = -z + i / 26 * 2 * z; add([0, y0, zz], [0, Math.min(y1, y0 + (zz + z) * 0.25), Math.max(-z, zz - (y1 - y0) * 0.6)], 0.15); } }, SU);
 
-  /* ---- 5. the log band: what Jarvis actually did, written round the drawing ---- */
+  /* ---- 5. the log band: what 铁蛋系统 actually did, written round the drawing ---- */
   const LOG = []; const logCv = document.createElement('canvas'); logCv.width = 2048; logCv.height = 64; const logT = new THREE.CanvasTexture(logCv); logT.anisotropy = 4;
   const hhmm = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const drawLog = () => { const x = logCv.getContext('2d'); x.clearRect(0, 0, 2048, 64); x.fillStyle = '#fff'; x.textBaseline = 'middle';
@@ -157,7 +157,7 @@ SKCORES.ops = function () {
   const band = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.075, 120, 1, true, 0, Math.PI * 1.25), new THREE.MeshBasicMaterial({ map: logT, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, side: THREE.FrontSide }));
   band.position.y = -0.43; band.renderOrder = 905; tilt.add(band);
 
-  /* ---- what Jarvis is doing -> the drawing ---- */
+  /* ---- what 铁蛋系统 is doing -> the drawing ---- */
   const hi = FU.uHi.value, ev = new Float32Array(NA), call = new Float32Array(NA);
   let mic = 0, draw = 1, redraw = false;
   const onMsg = (m) => { const e = skEvent(m); if (!e) return;

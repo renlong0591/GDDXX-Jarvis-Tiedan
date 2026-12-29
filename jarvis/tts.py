@@ -1,12 +1,19 @@
-"""Local Chinese/English speech with a sci-fi treatment, streamed sentence by sentence
-so playback starts fast and can be cut off mid-sentence."""
+"""Local Chinese/English speech with selectable sci-fi treatments, streamed sentence by
+sentence so playback starts fast and can be cut off mid-sentence.
+
+voice_style in ~/.jarvis/config.json:
+  moss      - calm, low, slightly metallic "MOSS" cabin voice (default)
+  jarvis    - classic 铁蛋系统 metallic echo treatment
+  original  - clean Kokoro voice, no effects
+"""
 import re
 import numpy as np
-from scipy.signal import lfilter
-from . import models
+from scipy.signal import lfilter, resample_poly
+from . import config, models
 
 VOICE = 68          # deep, clear Kokoro male voice; see the listening page for alternatives
 SR_OUT = 24000
+VOICE_STYLES = ("moss", "jarvis", "original")
 
 
 def sentences(text):
@@ -15,7 +22,7 @@ def sentences(text):
 
 
 def scifi(x, sr=SR_OUT, amount=1.0):
-    """Port of the old Jarvis FFmpeg chain (aecho 20/45/70 ms + bass/treble + band-limit),
+    """Port of the old 铁蛋系统 FFmpeg chain (aecho 20/45/70 ms + bass/treble + band-limit),
     done in numpy so it works on streamed chunks."""
     if amount <= 0:
         return x
@@ -32,7 +39,47 @@ def scifi(x, sr=SR_OUT, amount=1.0):
     return (hp / peak * 0.9).astype(np.float32)
 
 
-# The old Jarvis release's exact FFmpeg treatment (src/core/voice/jarvis_tts.py)
+def moss(x, sr=SR_OUT):
+    """MOSS-style calm, low, slightly metallic spacecraft-intercom voice.
+
+    Down-pitches and slows the Kokoro male voice by ~8% (12/13 resampling played at
+    the nominal rate), adds a subtle 38 Hz ring modulation for mechanical colour,
+    band-limits it like a cabin intercom, and adds short reflections. Chunk-safe.
+    """
+    x = np.asarray(x, np.float32)
+    if x.size < 8:
+        return x
+    y = resample_poly(x, 13, 12).astype(np.float32)   # ~1.4 semitones lower, ~8% slower
+    t = np.arange(len(y), dtype=np.float32) / sr
+    y = y * (1.0 + 0.16 * np.sin(2 * np.pi * 38.0 * t))
+    a_hp = np.exp(-2 * np.pi * 170 / sr)
+    y = lfilter([a_hp, -a_hp], [1, -a_hp], y)
+    a_lp = np.exp(-2 * np.pi * 6200 / sr)
+    y = lfilter([1 - a_lp], [1, -a_lp], y)
+    for ms, g in ((32, 0.24), (68, 0.14), (115, 0.08)):
+        d = int(sr * ms / 1000)
+        if d < len(y):
+            y[d:] += g * y[:-d]
+    peak = float(np.abs(y).max()) + 1e-6
+    y = y / peak * 0.85
+    return (np.tanh(1.25 * y) / np.tanh(1.25) * 0.9).astype(np.float32)
+
+
+def style_of(text):
+    """Pick the FX chain from config. Read on every utterance so console changes apply live."""
+    s = config.get("voice_style") or "moss"
+    return s if s in VOICE_STYLES else "moss"
+
+
+def apply_style(x, sr, style):
+    if style == "moss":
+        return moss(x, sr)
+    if style == "original":
+        return np.asarray(x, np.float32)
+    return scifi(x, sr, 1.0)
+
+
+# The old 铁蛋系统 release's exact FFmpeg treatment (src/core/voice/jarvis_tts.py)
 METALLIC_FILTER = ("aecho=0.8:0.85:20|45|70:0.45|0.32|0.12,"
                    "chorus=0.4:0.6:45:0.2:0.18:1.2,"
                    "bass=g=4:f=110,treble=g=2.5,highpass=f=90,lowpass=f=8500")
@@ -69,9 +116,9 @@ class PiperSpeaker:
         self.fx = fx
 
     def synth(self, text):
-        from scipy.signal import resample_poly
         from math import gcd
         g = gcd(SR_OUT, self.sr)
+        style = style_of(text)
         for s in sentences(text):
             # the English Piper voice reads Chinese characters as "Chinese letter"; drop them
             s = re.sub(r"[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]+", " ", s).strip()
@@ -81,7 +128,11 @@ class PiperSpeaker:
             if not chunks:
                 continue
             x = np.concatenate(chunks).astype(np.float32)
-            if self.fx:
+            if style == "original":
+                pass
+            elif style == "moss":
+                x = moss(x, self.sr)
+            elif self.fx:
                 x = metallic(x, self.sr)
             yield resample_poly(x, SR_OUT // g, self.sr // g).astype(np.float32)
 
@@ -97,6 +148,7 @@ class Speaker:
 
     def synth(self, text):
         """Yield float32 chunks at 24 kHz, one per sentence."""
+        style = style_of(text)
         for s in sentences(text):
             a = self.tts.generate(s, sid=self.voice, speed=self.speed)
-            yield scifi(np.asarray(a.samples, np.float32), a.sample_rate, self.fx)
+            yield apply_style(np.asarray(a.samples, np.float32), a.sample_rate, style)

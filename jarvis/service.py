@@ -1,4 +1,4 @@
-"""Jarvis voice service (macOS and Windows): started by the Jarvis window, stops when the window closes.
+"""铁蛋系统 voice service (macOS and Windows): started by the 铁蛋系统 window, stops when the window closes.
 
   mic -> WebRTC echo cancel -> wake word + VAD + local ASR -> command -> brain -> TTS -> speaker
                      ^------------- speaker reference --------------------------------|
@@ -6,7 +6,7 @@
 Events go out on ws://127.0.0.1:8765 so the HUD can show listening/thinking/speaking
 and subtitles. Typed text can be sent in on the same socket ({"type":"text","text":...}).
 """
-import asyncio, json, os, queue, threading, time, wave
+import asyncio, json, os, queue, re, shutil, threading, time, wave
 from pathlib import Path
 import numpy as np
 try:
@@ -20,13 +20,13 @@ from .aec import EchoCanceller
 from .engine import VoiceEngine
 from .tts import make_speaker, SR_OUT
 from .brain import answer_pair
-from . import config, paths, sysmon, schedule, brain, memory, tools
+from . import config, paths, sysmon, schedule, brain, memory, tools, weather
 
 SR_IN = models.SR
 
 
 def _sd():
-    """sounddevice, imported now if PortAudio could not start when Jarvis did."""
+    """sounddevice, imported now if PortAudio could not start when 铁蛋系统 did."""
     global sd
     if sd is None:
         import sounddevice
@@ -112,6 +112,7 @@ class Service:
         gesture.UI = self.broadcast
         self.loop = None
         self.engine = VoiceEngine(self.on_event)
+        self.engine.set_barge_mode(bool(config.get("allow_barge", True)))
         from . import voiceprint
         if voiceprint.VP.available():
             self.engine.voice = voiceprint.VP          # answer only the user's voice
@@ -131,6 +132,7 @@ class Service:
         self.clip_at, self.clip_peak = None, 0.0
         self.level_at, self.level_peak = 0.0, 0.0
         self.seen = time.time() + 20      # last time a window was connected (grace period at start)
+        self._wx_err = ""                 # last weather error, shown in the console
 
     # -- debug clips -----------------------------------------------------
     def mark_attempt(self, score=0.0):
@@ -162,7 +164,7 @@ class Service:
 
     async def _send(self, s):
         for c in list(self.clients):
-            try: await c.send(s)
+            try: await asyncio.wait_for(c.send(s), timeout=2.0)
             except Exception: self.clients.discard(c)
 
     def on_event(self, name, data):
@@ -176,6 +178,7 @@ class Service:
             self.say(ack_line(), interruptible=True, zh="在呢？" if models.LANG == "en" else "")
         elif name in ("barge_in", "stop"):
             self.gen += 1; self.player.stop(); self.engine.set_speaking(False)
+            self.engine.cool_down(4.0)       # the speaker tail is still arriving at the mic
             self.broadcast({"type": "state", "state": "listening" if name == "barge_in" else "idle"})
         elif name == "command":
             self.gen += 1; self.player.stop()      # cut a "Yes?" that is still playing
@@ -185,7 +188,7 @@ class Service:
 
     # -- day plan ------------------------------------------------------
     def schedule_msg(self):
-        return {"type": "schedule", "day": schedule._day(), "items": schedule.load()["items"]}
+        return {"type": "schedule", "day": schedule._day(), "items": schedule.load()["items"], "note": schedule.note()}
 
     def push_schedule(self):
         try:
@@ -193,15 +196,30 @@ class Service:
         except Exception as e:
             log(f"schedule: {e}")
 
-    # -- weather and routes (AMap plugin) -------------------------------------
+    # -- weather and routes (AMap when configured, else Open-Meteo) -------------
     def push_world(self):
+        """Push weather for every carousel city to the HUD: AMap when a key exists, else Open-Meteo."""
+        try:
+            if not weather.cities():
+                raise RuntimeError("还没有设置天气城市：打开控制台 → 天气与位置，填写城市并保存")
+            items = weather.multi()
+            ok = [x for x in items if not x.get("error")]
+            if ok:
+                primary = next((x for x in ok if x.get("is_default")), ok[0])
+                payload = {k: v for k, v in primary.items() if k != "cities"}
+                self.broadcast({"type": "weather", **payload, "cities": items})
+                self._wx_err = ""
+            else:
+                err = str(items[0].get("error") if items else "")[:200]
+                self._wx_err = err
+                self.broadcast({"type": "weather", "empty": True, "error": err, "cities": items})
+        except Exception as e:
+            self._wx_err = f"{type(e).__name__}: {e}"[:200]
+            log(f"weather: {e}")
+            self.broadcast({"type": "weather", "empty": True, "error": str(e)[:200]})
         amap = tools.plugin("amap")
         if not amap or not amap.key():
             return
-        try:
-            self.broadcast({"type": "weather", **amap.weather()})
-        except Exception as e:
-            log(f"weather: {e}")
         try:                                    # weekday mornings: the commute to work
             ps, now = amap.places(), time.localtime()
             if "home" in ps and "work" in ps and now.tm_wday < 5 and 6 <= now.tm_hour < 10 and not self.trip_shown:
@@ -209,6 +227,31 @@ class Service:
                 self.push_trip()
         except Exception as e:
             log(f"commute: {e}")
+
+    def push_news(self):
+        """Push the current-affairs hot stream for the HUD 新闻简报 ticker."""
+        try:
+            from . import news
+            items = news.hot_feed(12)
+            if items:
+                self.broadcast({"type": "news_feed", "items": items, "at": time.strftime("%H:%M")})
+        except Exception as e:
+            log(f"news feed: {e}")
+
+    def news_open(self, msg):
+        """A headline clicked on the HUD 新闻简报 panel: open that article, then let the brain discuss it."""
+        from . import news
+        now = time.time()
+        if now - getattr(self, "_news_open_at", 0) < 5.0:      # ignore double clicks / rapid repeats
+            return
+        self._news_open_at = now
+        url = str(msg.get("url") or "").strip()
+        try:
+            if url:
+                news.read(url=url)                 # warm the article cache & remember it as LAST_READ
+        except Exception as e:
+            log(f"news open: {e}")
+        self.handle("详细说说这条新闻", spoken=False)
 
     def push_trip(self):
         amap = tools.plugin("amap")
@@ -247,7 +290,7 @@ class Service:
         log(f"harness report not spoken: {en}")
 
     def speak_alone(self, en, zh):
-        """Jarvis starts talking on its own: only when nobody is mid-conversation."""
+        """铁蛋系统 starts talking on its own: only when nobody is mid-conversation."""
         if self.engine.state != "standby":
             return False
         brain.remember_said(en)
@@ -285,12 +328,40 @@ class Service:
         except Exception as e:
             log(f"remind: {e}")
 
+    @staticmethod
+    def _trim_spoken(text):
+        """Keep one spoken turn short so a local model cannot ramble on indefinitely."""
+        t = re.split(r"【中文】", text, maxsplit=1)[0].strip()
+        t = re.sub(r"\n?确认添加了一项日程。.*", "", t, flags=re.S).strip()
+        if len(t) <= 70:
+            return t
+        out = ""
+        for part in [p for p in re.split(r"(?<=[。！？!?；;\n])", t) if p.strip()][:2]:
+            if re.match(r"^\s*\d+[.、)]", part) or "朗读以下" in part:
+                continue
+            if out and len(out) + len(part) > 70:
+                break
+            out += part
+        return out.strip() or t[:70]
+
     def handle(self, text, spoken=True):
+        # Last-resort guard: a near-identical voice command within 4 s is residual echo, not a new turn.
+        now = time.time()
+        if spoken and text:
+            prev = getattr(self, "_last_cmd", None)
+            if prev and now - prev[1] < 4.0:
+                a = set(re.findall(r"[\u4e00-\u9fff\w]", text.lower()))
+                b = set(re.findall(r"[\u4e00-\u9fff\w]", prev[0].lower()))
+                if text == prev[0] or (a and b and len(a & b) >= 0.65 * max(len(a), len(b))):
+                    log(f"ignored (repeat command): {text}")
+                    return
+        self._last_cmd = (text, now)
         gen = self.gen
         self.broadcast({"type": "state", "state": "thinking"}); self.broadcast({"type": "you", "text": text})
         memory.log_turn("you", text, via="voice" if spoken else "typed")
         def work():
             reply, zh = answer_pair(text, spoken=spoken)
+            reply, zh = self._trim_spoken(reply), self._trim_spoken(zh)
             log(f"reply: {reply[:120]}" + (f" | {zh[:60]}" if zh else ""))
             self.push_schedule()
             self.push_trip()
@@ -360,6 +431,245 @@ class Service:
         if r.get("kind") == "saved":
             log(f"language model set: {r.get('provider')} {r.get('model')}")
 
+    def syscfg_msg(self, msg):
+        """「控制台」: system parameters, weather city, plugin switches and detailed config."""
+        from . import console
+        if msg.get("type") == "syscfg_action":
+            self.console_action(msg)
+            return
+        try:
+            r = console.handle(msg)
+        except Exception as e:
+            r = {"type": "syscfg", "kind": "error", "error": f"{type(e).__name__}: {e}"[:300]}
+        if msg.get("id"):
+            r["id"] = msg["id"]
+        self.broadcast(r)
+        if r.get("kind") == "saved":
+            log("console settings saved (some changes need a 铁蛋系统 restart)")
+            self.engine.set_barge_mode(bool(config.get("allow_barge", True)))
+            threading.Thread(target=self.push_world, daemon=True).start()   # new city/key takes effect now
+
+    def skin_msg(self, msg):
+        """皮肤工坊：列出已安装皮肤、拉取在线目录、下载安装/链接安装/导入/删除。"""
+        from . import skins
+        t = msg.get("type")
+
+        def send(payload):
+            payload.setdefault("type", "skins")
+            self.broadcast(payload)
+
+        try:
+            if t == "skin_list":
+                send({"kind": "installed", "items": skins.installed()})
+            elif t == "skin_catalog":
+                try:
+                    items, errors = skins.catalog(refresh=bool(msg.get("refresh")))
+                    send({"kind": "catalog", "items": items, "sources": skins.sources_meta(), "errors": errors})
+                except Exception as e:
+                    send({"kind": "catalog", "error": f"{type(e).__name__}: {e}"[:200]})
+            elif t == "skin_install":
+                key = str(msg.get("key") or "")
+                url = str(msg.get("url") or "")
+
+                def prog(stage, pct, k=key or url):
+                    send({"kind": "progress", "key": k, "stage": stage, "pct": pct})
+                try:
+                    pack = skins.install(key=key or None, url=url or None, progress=prog)
+                except Exception:
+                    send({"kind": "progress", "key": key or url, "stage": "error", "pct": 0})
+                    raise
+                send({"kind": "installed", "items": skins.installed(), "added": pack})
+                send({"kind": "done", "key": key or url, "ok": True, "pack": pack})
+                log(f"skin installed: {pack['id']} 「{pack['name']}」 source={pack.get('source')}")
+            elif t == "skin_import":
+                pack = skins.import_text(str(msg.get("text") or ""))
+                send({"kind": "installed", "items": skins.installed(), "added": pack})
+                send({"kind": "done", "key": pack["id"], "ok": True, "pack": pack})
+                log(f"skin imported: {pack['id']} 「{pack['name']}」")
+            elif t == "skin_save":
+                pack = skins.save_pack(msg.get("pack") or {})
+                send({"kind": "installed", "items": skins.installed(), "added": pack})
+                send({"kind": "done", "key": pack["id"], "ok": True, "pack": pack})
+                log(f"skin saved: {pack['id']} 「{pack['name']}」")
+            elif t == "skin_remove":
+                rid = skins.remove_pack(msg.get("id"))
+                send({"kind": "installed", "items": skins.installed(), "removed": rid})
+                send({"kind": "done", "key": rid, "ok": True, "removed": True})
+                log(f"skin removed: {rid}")
+        except Exception as e:
+            err = str(e)[:220] if isinstance(e, (ValueError, RuntimeError)) else f"{type(e).__name__}: {e}"[:220]
+            send({"kind": "done", "key": str(msg.get("key") or msg.get("url") or msg.get("id") or ""), "ok": False, "error": err})
+            log(f"skin error ({t}): {e}")
+
+    def console_action(self, msg):
+        """Buttons in the console that need the running service (refresh weather, creator stats, review)."""
+        act = msg.get("action")
+
+        def send(**kw):
+            self.broadcast({"type": "syscfg", "kind": "action", "action": act, **kw})
+
+        try:
+            if act == "refresh_world":
+                self.push_world()
+                send(ok=not self._wx_err, error=self._wx_err)
+            elif act == "refresh_schedule":
+                self.push_schedule()
+                send(ok=True)
+            elif act == "schedule_done":
+                r = schedule.manage("update", id=int(msg.get("id")), changes={"done": bool(msg.get("done"))})
+                self.push_schedule()
+                send(ok=bool(r.get("ok")), error=r.get("error", ""))
+            elif act == "schedule_remove":
+                r = schedule.manage("remove", id=int(msg.get("id")))
+                self.push_schedule()
+                send(ok=bool(r.get("ok")), error=r.get("error", ""))
+            elif act == "skill":
+                op = str(msg.get("op") or "list")
+                nm = str(msg.get("name") or "")
+                if op == "discard_trial":
+                    from .paths import SKILLS_TRIAL, SKILLS_ARCHIVE
+                    src = SKILLS_TRIAL / nm
+                    if nm and src.exists() and (src / "SKILL.md").exists():
+                        SKILLS_ARCHIVE.mkdir(parents=True, exist_ok=True)
+                        shutil.move(str(src), str(SKILLS_ARCHIVE / f"{nm}@{time.strftime('%Y%m%d-%H%M%S')}-trial-discarded"))
+                        r = {"ok": True, "note": "试用技能已归档"}
+                    else:
+                        r = {"ok": False, "error": f"没有试用技能 {nm}"}
+                else:
+                    from . import skills
+                    r = skills.manage(op, nm)
+                send(ok=bool(r.get("ok")), error=r.get("error", ""),
+                     result={k: r[k] for k in ("installed", "removed", "restored", "note") if k in r})
+            elif act == "voiceprint":
+                from . import voiceprint
+                op = str(msg.get("op") or "status")
+                r = voiceprint.run(op, loose=bool(msg.get("loose")))
+                if r.get("ok"):
+                    if op == "forget" or op == "off":
+                        self.engine.voice = None
+                    elif op == "on" or (op == "status" and voiceprint.VP.ready() and voiceprint.VP.on):
+                        self.engine.voice = voiceprint.VP if voiceprint.VP.available() and voiceprint.VP.profile else None
+                send(ok=bool(r.get("ok")), error=r.get("error", ""),
+                     result={k: r[k] for k in ("state", "enrolled", "threshold", "note") if k in r})
+            elif act == "test_amap":
+                am = tools.plugin("amap")
+                if not (am and am.key()):
+                    send(ok=False, error="还没有保存高德 Key")
+                else:
+                    am.get("/v3/geocode/geo", address=str(msg.get("q") or "北京"))
+                    send(ok=True, result={"place": str(msg.get("q") or "北京")})
+            elif act == "screen":
+                from . import screen
+                r = screen.set_screen(str(msg.get("mode") or "standby"))
+                send(ok=bool(r.get("ok")), error=r.get("error", ""))
+            elif act == "sysmon_report":
+                r = sysmon.report(top=10)
+                if r.get("ok"):
+                    idle = ("system idle process", "idle", "系统空闲进程")
+                    r["busiest"] = [x for x in (r.get("busiest") or []) if str(x.get("app", "")).lower() not in idle][:5]
+                send(ok=bool(r.get("ok")), error=r.get("error", ""), result=r if r.get("ok") else None)
+            elif act == "memory_add":
+                r = memory.remember(fact=str(msg.get("text") or ""))
+                send(ok=bool(r.get("ok")), error=r.get("error", ""),
+                     result={k: r[k] for k in ("kept", "note") if k in r})
+            elif act == "memory_forget":
+                r = memory.forget(fact=str(msg.get("text") or ""))
+                send(ok=bool(r.get("ok")), error=r.get("error", ""),
+                     result={k: r[k] for k in ("forgot", "kept_notes") if k in r})
+            elif act == "memory_search":
+                r = memory.search(query=str(msg.get("q") or ""), limit=8)
+                send(ok=bool(r.get("ok")), error=r.get("error", ""),
+                     result={"found": r.get("found", []), "note": r.get("note", ""),
+                             "total_matches": r.get("total_matches", 0)})
+            elif act == "creator_stats":
+                c = tools.plugin("creator")
+                if not c:
+                    send(ok=False, error="创作汇报插件已关闭，先在「插件」页打开")
+                    return
+                r = c.run(48)
+                send(ok=bool(isinstance(r, dict) and r.get("ok")),
+                     error=(r.get("error") or "") if isinstance(r, dict) else "",
+                     result=r if isinstance(r, dict) else None)
+            elif act == "night_review":
+                from . import review
+                r = review.run(force=True)
+                send(ok=not (isinstance(r, dict) and r.get("error")),
+                     error=(r.get("error") or "") if isinstance(r, dict) else "",
+                     result=r if isinstance(r, dict) else None)
+            elif act == "schedule_add":
+                its = msg.get("items") if isinstance(msg.get("items"), list) else []
+                clean = [{k: it.get(k) for k in ("start", "end", "title", "title_en", "note") if it.get(k) is not None}
+                         for it in its if isinstance(it, dict)]
+                clean = [c for c in clean if str(c.get("title") or "").strip() or str(c.get("start") or "").strip()]
+                if not clean:
+                    send(ok=False, error="请填写日程内容")
+                else:
+                    r = schedule.manage("add", items=clean)
+                    self.push_schedule()
+                    send(ok=bool(r.get("ok")), error=r.get("error", ""), result={"items": r.get("items", [])})
+            elif act == "schedule_update":
+                ch = msg.get("changes") if isinstance(msg.get("changes"), dict) else {}
+                ch = {k: ch[k] for k in ("start", "end", "title", "title_en", "note", "done") if k in ch}
+                r = schedule.manage("update", id=int(msg.get("id")), changes=ch)
+                self.push_schedule()
+                send(ok=bool(r.get("ok")), error=r.get("error", ""))
+            elif act == "schedule_note":
+                txt = schedule.set_note(str(msg.get("text") or ""))
+                self.push_schedule()
+                send(ok=True, note=txt)
+            elif act == "wx_search":
+                q = str(msg.get("q") or "").strip()
+                send(ok=True, q=q, results=(weather.search(q) if q else []))
+            elif act == "wx_add_city":
+                name = str(msg.get("name") or "").strip()
+                if not name:
+                    send(ok=False, error="城市名为空")
+                else:
+                    weather.add_city(name, make_default=bool(msg.get("default", True)))
+                    self.push_world()
+                    send(ok=True, city=name, cities=weather.cities())
+            elif act == "wx_remove_city":
+                name = str(msg.get("name") or "").strip()
+                weather.remove_city(name)
+                self.push_world()
+                send(ok=True, cities=weather.cities())
+            elif act == "wx_set_default":
+                name = str(msg.get("name") or "").strip()
+                if not name:
+                    send(ok=False, error="城市名为空")
+                else:
+                    weather.add_city(name, make_default=True)
+                    self.push_world()
+                    send(ok=True, city=name, cities=weather.cities())
+            elif act == "refresh_news":
+                self.push_news()
+                send(ok=True)
+            elif act == "refresh_agents":
+                from . import agents
+                self.broadcast(agents.snapshot())
+                send(ok=True)
+            elif act == "run_tool":
+                # 技能库「立即执行」: run one tool directly, no model in the loop
+                from . import console as _console
+                name = str(msg.get("name") or "")
+                args = msg.get("args") if isinstance(msg.get("args"), dict) else {}
+                r = _console.run_tool(name, args)
+                log(f"console run_tool {name} {args} -> ok={r.get('ok')}")
+                send(ok=bool(r.get("ok")), error=r.get("error", ""), name=name, result=r.get("result"))
+            elif act == "dispatch":
+                # 技能库调度台: hand a natural-language task to the full brain (tools + speech)
+                text = str(msg.get("text") or "").strip()
+                if not text:
+                    send(ok=False, error="调度内容为空")
+                else:
+                    log(f"console dispatch: {text[:120]}")
+                    self.handle(text, spoken=False)
+                    send(ok=True, text=text)
+            else:
+                send(ok=False, error=f"unknown action {act}")
+        except Exception as e:
+            send(ok=False, error=f"{type(e).__name__}: {e}"[:300])
+
     def night(self):
         """1-6 am: review the day that just ended, then let the brain learn one approved thing.
         From 6 am: if there is news from the night (or yesterday was never reviewed), tell the user once."""
@@ -389,7 +699,7 @@ class Service:
                 return
             if now.tm_hour >= 6 and flags.get("reported") != today and self.engine.state == "standby" and not self.player.busy():
                 if not review.load(yesterday) and not getattr(self, "_reviewed_late", False):
-                    self._reviewed_late = True                     # Jarvis was closed overnight: review now, quietly
+                    self._reviewed_late = True                     # 铁蛋系统 was closed overnight: review now, quietly
                     review.run(yesterday)
                 reviews, learned = review.pending(), review.night_results()
                 if not reviews and not learned:
@@ -415,7 +725,7 @@ class Service:
             self._night_busy = False
 
     def start_enroll(self):
-        """Voiceprint enrolment: once Jarvis has finished asking, show the lines and record each one read."""
+        """Voiceprint enrolment: once 铁蛋系统 has finished asking, show the lines and record each one read."""
         from . import voiceprint
         time.sleep(0.5)
         for _ in range(200):
@@ -441,7 +751,7 @@ class Service:
             self.say(f"Thank you, {N()}. I know your voice now, and I'll ignore anyone else.", zh="谢谢。我记住你的声音了，别的声音我都会忽略。")
 
     def narrate(self, en, zh=""):
-        """A line the hologram demo speaks at its own moment: after whatever Jarvis is saying now."""
+        """A line the hologram demo speaks at its own moment: after whatever 铁蛋系统 is saying now."""
         for _ in range(80):
             if not self.player.busy():
                 break
@@ -474,9 +784,13 @@ class Service:
         the reference and the microphone at a fixed offset."""
         out = self.player.take(frames)
         outdata[:, 0] = out
-        self.aec.playback(self.dec_ref(out))
+        ref = self.dec_ref(out)
+        self.aec.playback(ref)
         mic = indata[:, 0].astype(np.float32)
         clean = self.aec.capture(self.dec_mic(mic))
+        # Feed the live playback level and echo correlation to the voice engine so its
+        # barge-in gate does not mistake 铁蛋系统's own voice for the user cutting in.
+        self.engine.set_playback_level(float(np.sqrt(np.mean(ref ** 2))), self.aec.echo_corr)
         st = self.stats
         st["raw"] = max(st["raw"], float(np.abs(mic).max()))
         st["clean"] = max(st["clean"], float(np.abs(clean).max()) if len(clean) else 0.0)
@@ -541,9 +855,10 @@ class Service:
                 if time.time() - last >= 10:
                     # one line every 10 s: peak mic level before/after echo cancel and best wake score
                     st = self.stats
-                    log(f"mic peak {st['raw']:.3f} -> {st['clean']:.3f} | wake best {st['wake']:.2f} | {st['status'] or 'ok'}")
+                    log(f"mic peak {st['raw']:.3f} -> {st['clean']:.3f} | wake best {st['wake']:.2f} | "
+                        f"echo corr {self.aec.echo_corr:.2f} delay {self.aec.delay_ms}ms | {st['status'] or 'ok'}")
                     if st["raw"] < 1e-4:
-                        log("microphone is silent: check the microphone permission for Jarvis "
+                        log("microphone is silent: check the microphone permission for 铁蛋系统 "
                             + ("(System Settings > Privacy & Security > Microphone)" if paths.IS_MAC else "(Settings > Privacy > Microphone)")
                             + " and the input device")
                     self.stats = {"raw": 0.0, "clean": 0.0, "wake": 0.0, "status": ""}
@@ -589,12 +904,18 @@ class Service:
                 await ws.send(json.dumps(onboard.status(), ensure_ascii=False))   # no model yet: the window opens 「接入大脑」
                 from . import agents
                 await ws.send(json.dumps(agents.snapshot(), ensure_ascii=False))
+                from . import skins as _skins
+                try:
+                    await ws.send(json.dumps({"type": "skins", "kind": "installed", "items": _skins.installed()}, ensure_ascii=False))
+                except Exception:
+                    pass
                 if self.mic_msg:
                     await ws.send(json.dumps(self.mic_msg, ensure_ascii=False))
                 await ws.send(json.dumps({"type": "listen", "on": not self.muted}))
             except Exception:
                 pass
             threading.Thread(target=self.push_world, daemon=True).start()
+            threading.Thread(target=self.push_news, daemon=True).start()
             if not self.greeted:
                 self.greeted = True
                 threading.Timer(4.0, self.morning_question).start()
@@ -605,6 +926,8 @@ class Service:
                         self.gen += 1; self.player.stop(); self.handle(msg["text"], spoken=False)
                     elif msg.get("type", "").startswith("llm_"):    # 「接入大脑」: connect a language model
                         threading.Thread(target=self.llm_msg, args=(msg,), daemon=True).start()
+                    elif msg.get("type", "").startswith("syscfg_"):  # 「系统参数」: 铁蛋系统's own settings
+                        threading.Thread(target=self.syscfg_msg, args=(msg,), daemon=True).start()
                     elif msg.get("type", "").startswith("brain_"):  # the brain window
                         threading.Thread(target=self.brain_msg, args=(msg,), daemon=True).start()
                     elif msg.get("type") == "camera":        # the HUD wants the camera (a demo is on screen)
@@ -617,6 +940,16 @@ class Service:
                         em = tools.plugin("earth_migration")
                         if em:
                             threading.Thread(target=em.msg, args=(msg,), daemon=True).start()
+                    elif msg.get("type") == "news_read":    # clicked a headline on the HUD 新闻简报 panel
+                        threading.Thread(target=self.news_open, args=(msg,), daemon=True).start()
+                    elif msg.get("type", "").startswith("skin_"):   # 皮肤工坊: online catalog, download, import, remove
+                        threading.Thread(target=self.skin_msg, args=(msg,), daemon=True).start()
+                    elif msg.get("type") == "open_url":     # 3D 拆解库的「在线获取渠道」: open a docs/source page in the system browser
+                        u = str(msg.get("url") or "").strip()
+                        if u.startswith(("http://", "https://")):
+                            import webbrowser
+                            log(f"open_url: {u[:160]}")
+                            threading.Thread(target=lambda x=u: webbrowser.open(x), daemon=True).start()
                     elif msg.get("type") == "listen":        # 暂停聆听 / 恢复聆听
                         self.set_listening(bool(msg.get("on")))
                     elif msg.get("type") == "holo_list":     # the 3D 拆解 library asks what is stored
@@ -652,6 +985,16 @@ class Service:
                         log(f"agents: {e}")
                     if tick % 15 == 0:                  # every ~30 s
                         self.remind()
+                    try:                                # 通用技能库: countdown timers
+                        from . import generalskills
+                        for tm in generalskills.due_timers():
+                            lab = str(tm.get("label") or "时间到了")
+                            self.broadcast({"type": "timer", "label": lab, "due": tm.get("due")})
+                            self.speak_alone(f"Reminder: {lab}", f"提醒：{lab}")
+                    except Exception as e:
+                        log(f"timers: {e}")
+                    if tick % 90 == 3:                  # every ~3 min: refresh the HUD 新闻简报 ticker
+                        threading.Thread(target=self.push_news, daemon=True).start()
                     if tick % 30 == 5:                  # every ~60 s: nightly review, night learning, morning report
                         threading.Thread(target=self.night, daemon=True).start()
                     if tick % 600 == 0:                 # every ~20 min
@@ -663,15 +1006,15 @@ class Service:
                     except Exception as e:
                         log(f"sysmon: {e}")
                 elif os.environ.get("JARVIS_STAY_ON") != "1" and time.time() - self.seen > 20:
-                    # the Jarvis window is gone (closed or crashed): stop listening until it opens again
-                    log("no Jarvis window connected, stopping")
+                    # the 铁蛋系统 window is gone (closed or crashed): stop listening until it opens again
+                    log("no 铁蛋系统 window connected, stopping")
                     os._exit(0)
 
 
 def main():
     s = Service()
     threading.Thread(target=s.audio_loop, daemon=True).start()
-    print("Jarvis voice: standing by. Say \"Hey Jarvis\"." if models.LANG == "en" else "Jarvis voice: standing by. Say 「嗨，贾维斯」.", flush=True)
+    print(f"铁蛋系统 voice: standing by. Say 「{models.WAKE_WORD}」.", flush=True)
     asyncio.run(s.ws_main())
 
 

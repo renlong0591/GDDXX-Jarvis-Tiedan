@@ -10,6 +10,8 @@ ASR_DIR = ROOT / "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09"
 TTS_DIR = ROOT / "kokoro-multi-lang-v1_1"
 SR = 16000
 LANG = os.environ.get("JARVIS_LANG") or config.get("voice_lang") or "en"          # "en" (default) or "zh"
+WAKE_WORD = os.environ.get("JARVIS_WAKE_WORD") or config.get("wake_word") or ("Hey Tiedan" if LANG == "en" else "铁蛋")
+CN_WAKE = not WAKE_WORD.isascii()        # Chinese wake word uses the wenetspeech KWS spotter
 EN_WAKE_DIR = ROOT / "openwakeword"
 EN_ASR_DIR = ROOT / "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
 JARVIS_VOICE = Path(os.environ.get("JARVIS_VOICE_MODEL", ROOT / "jarvis" / "jarvis-high.onnx"))
@@ -17,16 +19,29 @@ if not JARVIS_VOICE.exists() and (ROOT / "alan" / "en_GB-alan-medium.onnx").exis
     JARVIS_VOICE = ROOT / "alan" / "en_GB-alan-medium.onnx"   # stand-in British voice until jarvis-high is downloaded
 
 # pinyin initials + finals with tones, the format the wenetspeech KWS model expects
-KEYWORDS = [
-    "h āi j iǎ w éi s ī :2.0 #0.25 @嗨贾维斯",
-    "h ēi j iǎ w éi s ī :2.0 #0.25 @嘿贾维斯",
-    "j iǎ w éi s ī :1.5 #0.3 @贾维斯",
-]
+CN_KEYWORDS = {
+    "铁蛋": "t iě d àn :2.0 #0.25 @铁蛋",
+    "贾维斯": "j iǎ w éi s ī :1.5 #0.3 @贾维斯",
+}
+
+
+def keywords():
+    custom = CN_KEYWORDS.get(WAKE_WORD)
+    if not custom and CN_WAKE:
+        print(f"wake word {WAKE_WORD!r} has no pinyin in CN_KEYWORDS; add it there", flush=True)
+    return [custom] if custom else [
+        "h āi j iǎ w éi s ī :2.0 #0.25 @嗨贾维斯",
+        "h ēi j iǎ w éi s ī :2.0 #0.25 @嘿贾维斯",
+        "j iǎ w éi s ī :1.5 #0.3 @贾维斯",
+    ]
+
+
+KEYWORDS = keywords()
 
 
 def kws(threads=1):
     kw_file = Path(tempfile.gettempdir()) / "jarvis-keywords.txt"
-    kw_file.write_text("\n".join(KEYWORDS) + "\n", encoding="utf-8")
+    kw_file.write_text("\n".join(keywords()) + "\n", encoding="utf-8")
     d = KWS_DIR
     return sherpa_onnx.KeywordSpotter(
         tokens=str(d / "tokens.txt"),
@@ -52,7 +67,9 @@ def vad(threshold=0.5, min_silence=0.45):
 
 def wake(lang=None):
     from .wakeword import HeyJarvis, SherpaKws
-    return HeyJarvis(EN_WAKE_DIR) if (lang or LANG) == "en" else SherpaKws(kws())
+    if CN_WAKE or (lang or LANG) != "en":
+        return SherpaKws(kws())
+    return HeyJarvis(EN_WAKE_DIR)
 
 
 def asr(threads=2, lang=None):
@@ -91,7 +108,8 @@ class Transcriber:
         import re
         self.lang = lang or LANG
         self.sv = asr(threads, "zh")
-        self.pk = asr(threads, "en") if self.lang == "en" else None
+        # With a Chinese wake word, SenseVoice must handle wake verification too; Parakeet garbles Chinese.
+        self.pk = asr(threads, "en") if self.lang == "en" and not CN_WAKE else None
         self._tag = re.compile(r"<\|[^|]*\|>")
 
     def _run(self, rec, samples):

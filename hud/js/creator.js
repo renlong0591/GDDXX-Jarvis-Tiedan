@@ -54,6 +54,7 @@ function tripUpdate(m) {
 const rate = b => b >= 1e6 ? (b / 1e6).toFixed(1) + 'MB/s' : b >= 1e3 ? Math.round(b / 1e3) + 'KB/s' : Math.round(b) + 'B/s';
 function sysUpdate(m) {
   sysLive = true;
+  window.__sys = { cpu: +m.cpu || 0, mem: +m.mem || 0 };
   cpuHot = m.cpu >= 90 ? cpuHot + 1 : 0;                     // amber only when it stays high (~10 s)
   const set = (id, text, hot) => { const el = $(id); el.textContent = text; el.classList.toggle('hot', !!hot); };
   set('#cpu', m.cpu + '%', cpuHot >= 5);
@@ -79,8 +80,23 @@ tick(); setInterval(tick, 5000); setInterval(renderSched, 60000);
 /* small canvases */
 function fit(cv) { const r = cv.getBoundingClientRect(); const w = Math.max(1, Math.round(r.width * DPR)), h = Math.max(1, Math.round(r.height * DPR)); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } return cv.getContext('2d'); }
 let waveMode = 1;
-document.querySelectorAll('.wave-tabs button').forEach(b => b.addEventListener('click', () => { document.querySelectorAll('.wave-tabs button').forEach(x => x.setAttribute('aria-selected', 'false')); b.setAttribute('aria-selected', 'true'); waveMode = +b.dataset.w; }));
-const METERS = ['DATA', 'MODEL', 'AGENT', 'KNOWLEDGE', 'WORLD'];
+const WAVE_INFO = [
+  ['智能体', 'BRAIN · 学习 · 复盘 · 后台任务：有任务在运行时振幅增强'],
+  ['系统', 'CPU · 内存 实时采样：负载越高振幅越大'],
+  ['工具', '工具调用与思考：铁蛋系统思考或回答时振幅增强'],
+  ['人声', '麦克风输入电平：说话时振幅增强，安静时接近直线'],
+];
+function waveDescShow() {
+  const el = document.getElementById('waveDesc'); if (!el) return;
+  const x = WAVE_INFO[waveMode] || WAVE_INFO[1];
+  el.innerHTML = '当前波形：<b>' + x[0] + '</b> · ' + x[1];
+}
+document.querySelectorAll('.wave-tabs button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.wave-tabs button').forEach(x => x.setAttribute('aria-selected', 'false'));
+  b.setAttribute('aria-selected', 'true'); waveMode = +b.dataset.w; waveDescShow();
+}));
+waveDescShow();
+const METERS = ['数据', '模型', '智能体', '知识', '世界'];
 $('#meters').innerHTML = METERS.map(m => `<div class="meter">${m}<canvas></canvas></div>`).join('');
 const meterCvs = [...document.querySelectorAll('.meter canvas')];
 const ROADS = (() => { let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647; const out = [];
@@ -104,7 +120,13 @@ function drawSmall(t) {
     c.strokeStyle = `rgba(${SKC.line},.08)`; c.lineWidth = 1; for (let g = 1; g < 4; g++) { c.beginPath(); c.moveTo(0, h * g / 4); c.lineTo(w, h * g / 4); c.stroke(); }
     c.strokeStyle = `rgba(${SKC.line},.06)`; for (let g = 1; g < 10; g++) { c.beginPath(); c.moveTo(w * g / 10, 0); c.lineTo(w * g / 10, h); c.stroke(); }
     const fr = [1.0, 1.4, 2.2, 0.7][waveMode];
-    const wy = (u, L) => { const env = 0.35 + 0.65 * Math.sin(u * Math.PI); return h * 0.55 + env * h * 0.3 * Math.min(1.4, act) * (Math.sin(u * 7 * fr + t * (0.5 + L * 0.05) * act + L * 0.35) * 0.75 + 0.25 * Math.sin(u * 17 * fr - t * 0.8 + L)); };
+    const sysv = window.__sys || { cpu: 0, mem: 0 }, micv = window.__mic || 0;
+    let amp = Math.min(1.4, act);
+    if (waveMode === 0) { const hot = typeof AGENTS !== 'undefined' ? AGENTS.filter(a => a.el && (a.el.classList.contains('run') || a.el.classList.contains('warn'))).length : 0; amp = Math.min(1.4, 0.5 + hot * 0.45); }
+    else if (waveMode === 1) amp = Math.min(1.4, 0.45 + Math.min(1, (sysv.cpu || 0) / 100) * 0.85 + (sysv.mem || 0) / 260);
+    else if (waveMode === 2) amp = (state === 'thinking' || state === 'speaking') ? 1.35 : 0.55;
+    else if (waveMode === 3) amp = Math.min(1.4, 0.18 + Math.sqrt(Math.max(0, micv)) * 3.2);
+    const wy = (u, L) => { const env = 0.35 + 0.65 * Math.sin(u * Math.PI); return h * 0.55 + env * h * 0.3 * amp * (Math.sin(u * 7 * fr + t * (0.5 + L * 0.05) * act + L * 0.35) * 0.75 + 0.25 * Math.sin(u * 17 * fr - t * 0.8 + L)); };
     { const gr = c.createLinearGradient(0, h * 0.3, 0, h); gr.addColorStop(0, `rgba(${SKC.pri},.16)`); gr.addColorStop(1, `rgba(${SKC.pri},0)`); c.beginPath(); for (let x = 0; x <= 120; x++) { const u = x / 120; x ? c.lineTo(u * w, wy(u, 0)) : c.moveTo(0, wy(0, 0)); } c.lineTo(w, h); c.lineTo(0, h); c.closePath(); c.fillStyle = gr; c.fill(); }
     for (let L = 0; L < 14; L++) { c.beginPath(); for (let x = 0; x <= 120; x++) { const u = x / 120; x ? c.lineTo(u * w, wy(u, L)) : c.moveTo(0, wy(0, L)); } c.strokeStyle = L === 0 ? `rgba(${SKC.hi},.9)` : L % 4 === 0 ? 'rgba(200,232,245,.45)' : `rgba(${SKC.pri},.18)`; c.lineWidth = DPR * (L === 0 ? 1.4 : 0.8); if (L === 0) { c.shadowColor = `rgb(${SKC.pri})`; c.shadowBlur = 6 * DPR; } c.stroke(); c.shadowBlur = 0; } }
   meterCvs.forEach((cv, i) => { const c = fit(cv), w = c.canvas.width, h = c.canvas.height; c.clearRect(0, 0, w, h);

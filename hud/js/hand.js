@@ -69,9 +69,9 @@ function handChipText() {
   const st = HAND.status;
   handChip.classList.toggle('live', HAND.engaged);
   handChip.innerHTML = !HAND.on ? '<b>✋</b>手势已关闭 · 点击开启'
-    : st === 'no_camera' ? '<b>✋</b>请在弹窗里允许 Jarvis 使用摄像头'
+    : st === 'no_camera' ? '<b>✋</b>请在弹窗里允许 铁蛋系统 使用摄像头'
     : st === 'missing' ? '<b>✋</b>手势组件未安装'
-    : st === 'denied' ? '<b>✋</b>摄像头被拒绝：系统设置 › 隐私与安全性 › 摄像头 › 打开 Jarvis Voice'
+    : st === 'denied' ? '<b>✋</b>摄像头被拒绝：系统设置 › 隐私与安全性 › 摄像头 › 打开 铁蛋系统 Voice'
     : st !== 'on' ? '<b>✋</b>手势 · 正在打开摄像头…'
     : HAND.engaged ? '<b>✋</b>手势控制中 · 放下手即可停止' : '<b>✋</b>举起手掌停一下，开始手势控制';
 }

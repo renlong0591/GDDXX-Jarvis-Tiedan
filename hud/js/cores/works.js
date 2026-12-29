@@ -1,7 +1,7 @@
 'use strict';
 /* <<core:works */
-/* 织造 · Jarvis core (Claude, 2026-10-29). Rewritten for the Jarvis scene after studying the LOOM theme (looms weaving a model
-   out of light threads, section by section). Here Jarvis weaves its answer: a loom ring above carries one spindle per ability,
+/* 织造 · 铁蛋系统 core (Claude, 2026-10-29). Rewritten for the 铁蛋系统 scene after studying the LOOM theme (looms weaving a model
+   out of light threads, section by section). Here 铁蛋系统 weaves its answer: a loom ring above carries one spindle per ability,
    light threads run down from the spindles to a round fabric below, and the fabric is the answer being made.
    idle = the last fabric turns slowly, threads hang slack; listening = the fabric unravels and fresh warp is strung, the
    hearing spindle feeds it with the mic level; thinking = shuttles fly and the weave grows outward from the centre;
@@ -106,7 +106,7 @@ SKCORES.works = function () {
         vec4 mv=modelViewMatrix*vec4(p,1.0); gl_Position=projectionMatrix*mv; gl_PointSize=1.6*uPixel*(6.4/-mv.z)*uZoomP; vC=mix(uPri,vec3(1.0),0.5); vA=0.28*uFade*smoothstep(1.2,0.6,abs(p.y-0.1)); }`, SK_SOFT_F));
     d.renderOrder = 898; loom.add(d); }
 
-  /* ---- what Jarvis is doing -> the weave ---- */
+  /* ---- what 铁蛋系统 is doing -> the weave ---- */
   const sp = FU.uSp.value, ev = new Float32Array(NA);
   let weave = 0.85, mic = 0, unravel = false, pulse = -1, lastPulse = 0, used = 0;
   [[10, 'weather'], [22, 'plan'], [34, 'holo']].forEach(([i, id]) => { for (let q = 0; q < 3; q++) setBand(i + q, AC[SKAB_I[id]], 0.9); });   /* the last cloth, until a new one is woven */

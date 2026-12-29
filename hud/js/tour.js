@@ -1,6 +1,6 @@
 'use strict';
-/* 自动演示: one button runs Jarvis through its abilities by itself, for live streams. Each step types a request into
-   Jarvis as if the user had asked it (the real brain answers and the real tools run), waits for the answer and for
+/* 自动演示: one button runs 铁蛋系统 through its abilities by itself, for live streams. Each step types a request into
+   铁蛋系统 as if the user had asked it (the real brain answers and the real tools run), waits for the answer and for
    the hologram to play, then moves on. Listening is paused while it runs so the audience's voices don't cut in.
    Edit the steps in hud/tour.json (same shape as TOUR below) to change the show. */
 const TOUR = [
@@ -21,24 +21,30 @@ const TOUR = [
   { skins: 3, hold: 5 },
   { ask: '演示结束了，跟直播间的朋友们说声再见', hold: 2 },
 ];
-const tourBtn = Object.assign(document.createElement('button'), { id: 'tourBtn', type: 'button' });
+/* 功能卡片: replaces the old 自动演示 button. The auto tour code stays below but has no button any more. */
 const liveCtl = Object.assign(document.createElement('div'), { id: 'liveCtl' });
-liveCtl.append(document.getElementById('listenToggle') || '', tourBtn);
+const cardsBtn = Object.assign(document.createElement('button'), { id: 'cardsBtn', type: 'button' });
+cardsBtn.innerHTML = '<span>功能卡片</span>';
+cardsBtn.title = '打开功能卡片墙：3D 拆解、Starship / Roadster / Optimus、地球此刻、创作汇报、BRAIN 等';
+cardsBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  if (window.fwToggle) fwToggle();
+  else if (window.SYSCFG && SYSCFG.open) SYSCFG.open('cards');
+});
+liveCtl.append(document.getElementById('stopSpeak') || '', document.getElementById('listenToggle') || '', cardsBtn);
 document.body.appendChild(liveCtl);
 let touring = null;                 // { stop: bool } while a tour runs
 function tourShow() {
-  tourBtn.innerHTML = touring ? '<i class="sq"></i><span>停止演示</span>' : '<i class="tri"></i><span>自动演示</span>';
-  tourBtn.title = touring ? '停止自动演示（Esc）' : '让贾维斯自己把各项功能演示一遍（直播用）';
   document.body.classList.toggle('touring', !!touring);
 }
 const tourSleep = (s, run) => new Promise(r => { const t0 = performance.now(); const k = () => (run.stop || performance.now() - t0 >= s * 1000) ? r() : setTimeout(k, 200); k(); });
-let tourBusyAt = 0;                 // last moment Jarvis was thinking or speaking (set on every state change)
+let tourBusyAt = 0;                 // last moment 铁蛋系统 was thinking or speaking (set on every state change)
 const tourSetState = setState;
 setState = st => { if (st === 'thinking' || st === 'speaking') tourBusyAt = performance.now(); return tourSetState(st); };
 const tourBusy = () => state === 'thinking' || state === 'speaking';
 async function tourAsk(q, run) {
   const t0 = performance.now();
-  handle(q);                                            // typed into Jarvis like a user request
+  handle(q);                                            // typed into 铁蛋系统 like a user request
   while (!run.stop && tourBusyAt < t0 && performance.now() - t0 < 20000) await tourSleep(0.2, run);
   while (!run.stop && performance.now() - t0 < 150000) {    // the answer is done once it has been quiet for 1.5 s
     if (tourBusy()) tourBusyAt = performance.now();
@@ -73,6 +79,5 @@ async function tourRun() {
 }
 function tourToggle() { if (touring) touring.stop = true; else if (live) tourRun(); tourShow(); }
 window.tourToggle = tourToggle;
-tourBtn.addEventListener('click', e => { e.stopPropagation(); tourToggle(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && touring) { touring.stop = true; tourShow(); } }, true);
 tourShow();

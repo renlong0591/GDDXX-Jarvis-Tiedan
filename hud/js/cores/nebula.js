@@ -1,8 +1,8 @@
 'use strict';
 /* <<core:nebula */
-/* 星云 · Jarvis core (Claude, 2026-10-29). Rewritten for the Jarvis scene after studying the NEBULA theme: a star core of
-   glowing ribbons, thirteen nebulae on three elliptical orbits round it (each one of Jarvis's abilities, named above it),
-   and a nebula spider that is Jarvis's attention: wherever the spider sits is what Jarvis is attending to.
+/* 星云 · 铁蛋系统 core (Claude, 2026-10-29). Rewritten for the 铁蛋系统 scene after studying the NEBULA theme: a star core of
+   glowing ribbons, thirteen nebulae on three elliptical orbits round it (each one of 铁蛋系统's abilities, named above it),
+   and a nebula spider that is 铁蛋系统's attention: wherever the spider sits is what 铁蛋系统 is attending to.
    idle = the spider rests on the star core, the nebulae drift on their orbits, system telemetry drifts in as faint comets;
    listening = the spider goes to the hearing nebula, comets of sound stream into the core with the mic level;
    thinking = the core's ribbons quicken and the spider hops from nebula to nebula, feeling each with threads;
@@ -259,7 +259,7 @@ SKCORES.nebula = function () {
     for (let n = 0; n < 4; n++) { const th = threads.find(x => !x.on) || threads[(rng() * TH) | 0]; const r = CL[a].R * 0.6 * Math.sqrt(rng()), f = rng() * TAU;
       Object.assign(th, { on: true, g: 0, ret: false, a, lx: Math.cos(f) * r * 1.1, lz: Math.sin(f) * r * 0.8 }); } };
 
-  /* ---- what Jarvis is doing ---- */
+  /* ---- what 铁蛋系统 is doing ---- */
   const act = FU.uAf.value, ev = new Float32Array(NA), base = new Float32Array(NA);
   let mic = 0, hold = -1, holdT = 0, scanI = 0, scanT = 0;
   const use = (i) => { ev[i] = 1; hold = i; holdT = 2.6; burst(-1, i, 5, 0.9); burst(i, -1, 5, 0.9, 0.9); };
@@ -289,7 +289,7 @@ SKCORES.nebula = function () {
       if (st === 'listening') { base[SKAB_I.ear] = 0.5 + mic; fT = 1.4; }
       else if (st === 'thinking') { fT = 3.2; aT = 1.8; }
       else if (st === 'speaking') { base[SKAB_I.voice] = 0.5 + vib; fT = 1.6 + vib; aT = 1.2 + vib * 1.4; }
-      /* where the spider (Jarvis's attention) should be */
+      /* where the spider (铁蛋系统's attention) should be */
       let target = -1;
       if (hold >= 0) target = hold;
       else if (st === 'listening') target = SKAB_I.ear;
